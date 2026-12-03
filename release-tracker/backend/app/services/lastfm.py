@@ -61,7 +61,14 @@ def get_recent_tracks(username: str, api_key: str, from_ts: int, to_ts: int) -> 
     dans la fenetre demandee (meme categorie de probleme que la pagination
     ListenBrainz corrigee par ailleurs). Pagine donc sans eux (ordre fiable,
     du plus recent au plus ancien) et filtre nous-memes cote client, en
-    arretant des qu'on depasse from_ts vers le passe."""
+    arretant des qu'on depasse from_ts vers le passe.
+
+    Leve une exception sur toute erreur HTTP/API plutot que de l'avaler
+    silencieusement (comme le faisait une version precedente) : un Wrap qui
+    echoue a cause d'une vraie erreur Last.fm (cle invalide, utilisateur
+    introuvable, limite de requetes...) doit le dire dans error_message,
+    pas se presenter comme un "Aucune écoute trouvée" trompeur qui laisse
+    croire a une periode vide."""
     tracks: list[dict] = []
     page = 1
     while True:
@@ -77,13 +84,17 @@ def get_recent_tracks(username: str, api_key: str, from_ts: int, to_ts: int) -> 
             },
             timeout=15,
         )
-        if resp.status_code != 200:
-            break
+        resp.raise_for_status()
         data = resp.json()
         if "error" in data:
-            break
+            raise RuntimeError(data.get("message") or f"Erreur Last.fm ({data['error']})")
         recent = data.get("recenttracks", {})
         page_tracks = recent.get("track", [])
+        # Gotcha Last.fm connu : un resultat a un seul element est renvoye
+        # comme un dict nu, pas une liste d'un element - sans ca, iterer
+        # dessus parcourrait ses cles (chaines) au lieu de l'element lui-meme.
+        if isinstance(page_tracks, dict):
+            page_tracks = [page_tracks]
         if not page_tracks:
             break
 

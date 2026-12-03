@@ -35,43 +35,6 @@ def get_listen_count(username: str) -> int | None:
     return ((resp.json() or {}).get("payload") or {}).get("count")
 
 
-LISTENS_PAGE_SIZE = 100
-
-
-def get_listens(username: str, min_ts: int, max_ts: int) -> list[dict]:
-    """Journal brut des ecoutes (pas les stats agregees ci-dessous) entre deux
-    timestamps unix - utilise pour les stats exactes d'une periode
-    calendaire donnee (voir services/wrap_stats.py), que les endpoints
-    /1/stats/* (fenetres glissantes, pas calees sur le calendrier) ne
-    permettent pas de reconstituer avec precision.
-
-    Pagine en avancant min_ts, PAS en reculant max_ts : verifie manuellement
-    (curl) que quand min_ts ET max_ts sont fournis ensemble, l'API ancre la
-    page sur min_ts (renvoie le prochain lot d'ecoutes juste apres min_ts,
-    quasi independamment de max_ts) plutot que de renvoyer les plus recentes
-    juste avant max_ts - une premiere version qui reculait max_ts ne
-    recuperait donc que la toute premiere page et stoppait aussitot apres
-    (believed "complete" a tort des la 1ere iteration)."""
-    listens: list[dict] = []
-    cursor = min_ts
-    while cursor < max_ts:
-        resp = httpx.get(
-            f"{API_BASE_URL}/1/user/{username}/listens",
-            params={"min_ts": cursor, "max_ts": max_ts, "count": LISTENS_PAGE_SIZE},
-            timeout=15,
-        )
-        if resp.status_code != 200:
-            break
-        page = ((resp.json() or {}).get("payload") or {}).get("listens", [])
-        if not page:
-            break
-        listens.extend(page)
-        newest = max(item["listened_at"] for item in page)
-        if len(page) < LISTENS_PAGE_SIZE:
-            break
-        cursor = newest + 1
-    return listens
-
 
 def get_top_artists(username: str, count: int = 25, range_: str = "all_time") -> list[dict]:
     """Artistes les plus reellement ecoutes (pas suivis dans l'app) par
