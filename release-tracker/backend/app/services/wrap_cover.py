@@ -1,43 +1,55 @@
-"""Genere une pochette (degrade uni, meme palette que les slides - voir
-GRADIENTS dans WrapStoryPlayer.tsx - avec le nom du wrap en police Geom,
-celle utilisee par le reste de l'app - voir frontend/src/index.css) pour la
-playlist Navidrome creee par un Wrap. ffmpeg seul suffit (filtres lavfi
-"gradients" + "drawtext"), pas besoin de Pillow/numpy juste pour ça - voir
-navidrome.upload_playlist_image."""
+"""Genere une pochette soignee (degrade + halo lumineux + typographie, meme
+esprit que le rendu des slides de la story - voir
+components/WrapStoryPlayer.tsx) pour la playlist Navidrome creee par un
+Wrap, en police Geom (celle du reste de l'app - voir frontend/src/index.css).
+Pillow suffit pour une image statique unique, pas besoin de numpy/ffmpeg ici."""
 
-import subprocess
+from io import BytesIO
 from pathlib import Path
 
-SIZE = 600
-TOP_COLOR = "0x230745"
-BOTTOM_COLOR = "0x78145a"
-FONT_PATH = Path(__file__).resolve().parent.parent / "assets" / "fonts" / "Geom.ttf"
+from PIL import Image, ImageDraw, ImageFilter, ImageFont
+
+SIZE = 800
+TOP_COLOR = (35, 7, 69)
+BOTTOM_COLOR = (120, 20, 90)
+ACCENT_COLOR = (255, 94, 184)
+FONT_DIR = Path(__file__).resolve().parent.parent / "assets" / "fonts"
 
 
-def _escape_drawtext(text: str) -> str:
-    """Echappe les caracteres speciaux du filtre drawtext (voir
-    ffmpeg.org/ffmpeg-filters.html#drawtext) - le libelle vient de
-    strftime/str(annee), jamais de texte libre, mais mieux vaut rester
-    defensif plutot que de supposer qu'il ne contiendra jamais ':'/"'"."""
-    return text.replace("\\", "\\\\").replace(":", "\\:").replace("'", "\\'")
+def _font(size: int) -> ImageFont.FreeTypeFont:
+    return ImageFont.truetype(str(FONT_DIR / "Geom.ttf"), size)
+
+
+def _background() -> Image.Image:
+    """Degrade vertical + tache de lumiere adoucie (flou gaussien) pour
+    donner un peu de profondeur plutot qu'un aplat uniforme - meme principe
+    que l'ancien rendu video des slides."""
+    img = Image.new("RGB", (SIZE, SIZE))
+    pixels = img.load()
+    for y in range(SIZE):
+        t = y / (SIZE - 1)
+        row = tuple(round(TOP_COLOR[i] * (1 - t) + BOTTOM_COLOR[i] * t) for i in range(3))
+        for x in range(SIZE):
+            pixels[x, y] = row
+    img = img.convert("RGBA")
+
+    glow = Image.new("RGBA", (SIZE, SIZE), (0, 0, 0, 0))
+    glow_draw = ImageDraw.Draw(glow)
+    glow_draw.ellipse([SIZE * 0.05, -SIZE * 0.2, SIZE * 0.95, SIZE * 0.45], fill=(*ACCENT_COLOR, 90))
+    glow = glow.filter(ImageFilter.GaussianBlur(SIZE // 5))
+    img.paste(glow, (0, 0), glow)
+    return img
 
 
 def generate_cover_image(label: str) -> bytes:
-    title = _escape_drawtext(label)
-    brand = _escape_drawtext("MusicReleasarr")
-    drawtext = (
-        f"drawtext=fontfile='{FONT_PATH}':text='{title}':fontsize=52:fontcolor=white:"
-        f"x=(w-text_w)/2:y=(h-text_h)/2-30,"
-        f"drawtext=fontfile='{FONT_PATH}':text='{brand}':fontsize=28:fontcolor=white@0.75:"
-        f"x=(w-text_w)/2:y=(h-text_h)/2+40"
+    img = _background()
+    draw = ImageDraw.Draw(img)
+
+    draw.text((SIZE / 2, SIZE / 2 - 30), label, font=_font(96), fill=(255, 255, 255, 255), anchor="mm")
+    draw.text(
+        (SIZE / 2, SIZE / 2 + 60), "MusicReleasarr", font=_font(38), fill=(255, 255, 255, 190), anchor="mm"
     )
-    cmd = [
-        "ffmpeg", "-y",
-        "-f", "lavfi", "-i", f"gradients=s={SIZE}x{SIZE}:c0={TOP_COLOR}:c1={BOTTOM_COLOR}:x0=0:y0=0:x1={SIZE}:y1={SIZE}",
-        "-vf", drawtext,
-        "-frames:v", "1", "-f", "mjpeg", "pipe:1",
-    ]
-    result = subprocess.run(cmd, capture_output=True, timeout=15)
-    if result.returncode != 0 or not result.stdout:
-        raise RuntimeError(f"ffmpeg a échoué (code {result.returncode}) : {result.stderr.decode(errors='replace')[-500:]}")
-    return result.stdout
+
+    buf = BytesIO()
+    img.convert("RGB").save(buf, format="JPEG", quality=92)
+    return buf.getvalue()
