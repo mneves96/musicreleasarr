@@ -80,6 +80,26 @@ def _build_playlist(settings, stats: dict, label: str) -> str | None:
         return None
 
 
+def _cleanup_wrap_artifacts(settings, wrap: Wrap) -> None:
+    """Supprime la playlist Navidrome et le fichier video d'un wrap existant
+    (best-effort) - reutilise a la fois par la suppression et par la
+    regeneration d'un wrap deja present pour la meme periode (voir
+    create_wrap : une "annee passee" regeneree plus tard dans la meme annee
+    ne doit pas laisser une playlist/video orpheline derriere elle)."""
+    if wrap.navidrome_playlist_id and settings.navidrome_url and settings.navidrome_username and settings.navidrome_password:
+        try:
+            navidrome.delete_playlist(
+                settings.navidrome_url, settings.navidrome_username, settings.navidrome_password,
+                wrap.navidrome_playlist_id,
+            )
+        except Exception:
+            logger.exception("Échec de suppression de la playlist Navidrome du wrap %s", wrap.id)
+
+    path = _video_path(wrap.id)
+    if os.path.exists(path):
+        os.remove(path)
+
+
 def _generate_wrap_in_background(wrap_id: int, language: str) -> None:
     with SessionLocal() as db:
         wrap = db.get(Wrap, wrap_id)
@@ -115,8 +135,25 @@ def create_wrap(payload: WrapCreateIn, background_tasks: BackgroundTasks, db: Se
         raise HTTPException(422, "Aucun service de scrobbling (Last.fm ou ListenBrainz) n'est configuré")
 
     start, end = wrap_stats.resolve_period(payload.period_type)
-    wrap = Wrap(period_type=payload.period_type, period_start=start, period_end=end, status=WrapStatus.generating)
-    db.add(wrap)
+
+    # Une periode deja generee (typiquement "annee passee" = l'annee en
+    # cours, regeneree plus tard avec plus de donnees accumulees) met a jour
+    # la ligne existante plutot que d'empiler un doublon dans la liste.
+    existing = db.scalar(select(Wrap).where(Wrap.period_type == payload.period_type, Wrap.period_start == start))
+    if existing is not None and existing.status == WrapStatus.generating:
+        return existing
+    if existing is not None:
+        _cleanup_wrap_artifacts(settings, existing)
+        existing.period_end = end
+        existing.status = WrapStatus.generating
+        existing.error_message = None
+        existing.video_path = None
+        existing.navidrome_playlist_id = None
+        existing.stats_json = None
+        wrap = existing
+    else:
+        wrap = Wrap(period_type=payload.period_type, period_start=start, period_end=end, status=WrapStatus.generating)
+        db.add(wrap)
     db.commit()
     db.refresh(wrap)
 
@@ -146,20 +183,7 @@ def delete_wrap(wrap_id: int, db: Session = Depends(get_db)):
     if wrap is None:
         raise HTTPException(404, "Wrap introuvable")
 
-    if wrap.navidrome_playlist_id:
-        settings = get_settings(db)
-        if settings.navidrome_url and settings.navidrome_username and settings.navidrome_password:
-            try:
-                navidrome.delete_playlist(
-                    settings.navidrome_url, settings.navidrome_username, settings.navidrome_password,
-                    wrap.navidrome_playlist_id,
-                )
-            except Exception:
-                logger.exception("Échec de suppression de la playlist Navidrome du wrap %s", wrap_id)
-
-    path = _video_path(wrap_id)
-    if os.path.exists(path):
-        os.remove(path)
+    _cleanup_wrap_artifacts(get_settings(db), wrap)
 
     db.delete(wrap)
     db.commit()

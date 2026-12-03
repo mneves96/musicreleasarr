@@ -7,7 +7,7 @@ d'ou le choix de parcourir le journal brut des ecoutes (getRecentTracks /
 listens) et d'agreger nous-memes."""
 
 from collections import Counter
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from ..models import Settings, WrapPeriodType
 from . import lastfm, listenbrainz
@@ -21,9 +21,12 @@ PLAYLIST_SIZE = 30
 
 
 def resolve_period(period_type: WrapPeriodType, reference: date | None = None) -> tuple[date, date]:
-    """Renvoie (debut inclus, fin exclue) du dernier mois ou de la derniere
-    annee calendaire COMPLETE - jamais la periode en cours, meme partiellement
-    ecoulee (ex. le 3 decembre, "mois passe" = novembre, pas decembre)."""
+    """Renvoie (debut inclus, fin exclue). "Mois passe" = dernier mois
+    calendaire COMPLET, jamais le mois en cours meme partiellement ecoule
+    (ex. le 3 decembre, "mois passe" = novembre, pas decembre). "Annee
+    passee" = l'annee EN COURS depuis le 1er janvier jusqu'a aujourd'hui
+    inclus (comme Spotify Wrapped, publie en fin d'annee avec les ~11 mois
+    deja ecoules - pas l'annee civile precedente)."""
     today = reference or date.today()
     if period_type == WrapPeriodType.month:
         first_of_this_month = today.replace(day=1)
@@ -33,7 +36,7 @@ def resolve_period(period_type: WrapPeriodType, reference: date | None = None) -
             start = first_of_this_month.replace(month=first_of_this_month.month - 1)
         return start, first_of_this_month
     if period_type == WrapPeriodType.year:
-        return date(today.year - 1, 1, 1), date(today.year, 1, 1)
+        return date(today.year, 1, 1), today + timedelta(days=1)
     raise ValueError(f"Type de periode inconnu : {period_type}")
 
 
