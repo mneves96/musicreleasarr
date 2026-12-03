@@ -314,16 +314,21 @@ export type WrapStatus = 'generating' | 'done' | 'error'
 export interface WrapTopArtist {
   name: string
   plays: number
+  image_url: string | null
 }
 export interface WrapTopTrack {
   artist: string
   track: string
   plays: number
+  image_url: string | null
+  song_id: string | null
 }
 export interface WrapTopAlbum {
   artist: string
   album: string
   plays: number
+  image_url: string | null
+  song_id: string | null
 }
 export interface WrapStats {
   total_plays: number
@@ -346,8 +351,8 @@ export interface Wrap {
   created_at: string
 }
 
-export function wrapVideoUrl(id: number): string {
-  return `/api/wrap/${id}/video`
+export function wrapPreviewAudioUrl(songId: string): string {
+  return `/api/wrap/preview-audio?song_id=${encodeURIComponent(songId)}`
 }
 
 export interface AuthStatus {
@@ -599,8 +604,8 @@ export const api = {
 
   wrap: {
     list: () => request<Wrap[]>('/wrap'),
-    create: (periodType: WrapPeriodType, language: 'fr' | 'en') =>
-      request<Wrap>('/wrap', { method: 'POST', body: JSON.stringify({ period_type: periodType, language }) }),
+    create: (periodType: WrapPeriodType) =>
+      request<Wrap>('/wrap', { method: 'POST', body: JSON.stringify({ period_type: periodType }) }),
     delete: (id: number) => request<{ ok: boolean }>(`/wrap/${id}`, { method: 'DELETE' }),
   },
 

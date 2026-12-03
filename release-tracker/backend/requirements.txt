@@ -7,5 +7,3 @@ ytmusicapi==1.8.2
 bcrypt==4.2.0
 icalendar==5.0.13
 mutagen==1.47.0
-Pillow==11.0.0
-numpy==2.1.3

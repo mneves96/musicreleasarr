@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, wrapVideoUrl, type Wrap, type WrapPeriodType, type WrapStatus } from '../api'
+import { api, type Wrap, type WrapPeriodType, type WrapStatus } from '../api'
 import { LoadingBlock } from '../components/Spinner'
 import PlayGlyph from '../components/PlayGlyph'
+import WrapStoryPlayer from '../components/WrapStoryPlayer'
 import { useLanguage } from '../context/LanguageContext'
 
 const POLL_MS = 3000
@@ -17,24 +18,6 @@ function periodLabel(wrap: Wrap, language: string): string {
   const start = new Date(wrap.period_start)
   if (wrap.period_type === 'year') return String(start.getUTCFullYear())
   return start.toLocaleDateString(localeTag, { month: 'long', year: 'numeric', timeZone: 'UTC' })
-}
-
-function VideoModal({ wrap, onClose }: { wrap: Wrap; onClose: () => void }) {
-  return (
-    <div className="fixed inset-0 bg-black/80 z-50 flex items-center justify-center p-4" onClick={onClose}>
-      <div onClick={(e) => e.stopPropagation()} className="relative">
-        {/* Format portrait 1080x1920 (voir services/wrap_video.py) - on contraint la
-            hauteur plutot que la largeur pour qu'elle tienne sur un ecran desktop. */}
-        <video src={wrapVideoUrl(wrap.id)} controls autoPlay className="max-h-[85vh] rounded-lg shadow-2xl" />
-        <button
-          onClick={onClose}
-          className="absolute -top-3 -right-3 w-8 h-8 rounded-full bg-app-surface border border-app-border-strong flex items-center justify-center text-sm"
-        >
-          ✕
-        </button>
-      </div>
-    </div>
-  )
 }
 
 export default function WrapPage() {
@@ -72,7 +55,7 @@ export default function WrapPage() {
     setGenerating(true)
     setError(null)
     try {
-      await api.wrap.create(periodType, language)
+      await api.wrap.create(periodType)
       await refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : t('wrap.createFailed'))
@@ -164,7 +147,7 @@ export default function WrapPage() {
         </div>
       )}
 
-      {playing && <VideoModal wrap={playing} onClose={() => setPlaying(null)} />}
+      {playing && <WrapStoryPlayer wrap={playing} periodLabel={periodLabel(playing, language)} onClose={() => setPlaying(null)} />}
     </div>
   )
 }

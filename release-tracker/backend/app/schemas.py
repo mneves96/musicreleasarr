@@ -469,9 +469,6 @@ class LyricsTrackPage(BaseModel):
 
 class WrapCreateIn(BaseModel):
     period_type: WrapPeriodType
-    # Langue de l'interface au moment de la generation - figee dans la video
-    # (texte incruste dans les pixels, pas re-traduisible apres coup).
-    language: Literal["fr", "en"] = "en"
 
 
 class WrapOut(BaseModel):

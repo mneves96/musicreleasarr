@@ -350,11 +350,13 @@ class WrapStatus(str, enum.Enum):
 
 
 class Wrap(Base):
-    """Bilan d'ecoute façon "Spotify Wrapped" (video + playlist Navidrome
-    associee) sur l'annee ou le mois calendaire precedent - voir
-    services/wrap_stats.py et services/wrap_video.py. Genere en tache de
+    """Bilan d'ecoute façon "Spotify Wrapped" (story interactive + playlist
+    Navidrome associee) sur l'annee ou le mois calendaire precedent - voir
+    services/wrap_stats.py. stats_json porte tout ce qu'il faut pour rendre
+    la story cote frontend (voir components/WrapStoryPlayer.tsx), y compris
+    les images/pistes audio resolues a la generation. Genere en tache de
     fond (voir routers/wrap.py), d'ou le statut : la ligne existe des la
-    requete POST, avant que la video ne soit prete."""
+    requete POST, avant que les donnees ne soient pretes."""
 
     __tablename__ = "wraps"
 
@@ -364,9 +366,6 @@ class Wrap(Base):
     period_end: Mapped[date] = mapped_column(Date)
     status: Mapped[WrapStatus] = mapped_column(Enum(WrapStatus), default=WrapStatus.generating)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
-    # Chemin relatif a DATA_DIR/wraps/ (pas un chemin absolu, pour rester
-    # valide si DATA_DIR change de point de montage entre deux versions).
-    video_path: Mapped[str | None] = mapped_column(String, nullable=True)
     navidrome_playlist_id: Mapped[str | None] = mapped_column(String, nullable=True)
     stats_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

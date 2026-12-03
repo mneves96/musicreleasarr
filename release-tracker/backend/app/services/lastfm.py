@@ -226,6 +226,23 @@ def get_track_info(artist_name: str, track_name: str, api_key: str) -> dict | No
     return data.get("track")
 
 
+def get_album_info(artist_name: str, album_name: str, api_key: str) -> dict | None:
+    """Detail d'un album, notamment son image[] - meme forme que
+    get_track_info, utilise pour la pochette du slide "top album" du Wrap
+    (voir routers/wrap.py:_enrich_media)."""
+    resp = httpx.get(
+        BASE_URL,
+        params={"method": "album.getinfo", "artist": artist_name, "album": album_name, "api_key": api_key, "format": "json"},
+        timeout=15,
+    )
+    if resp.status_code != 200:
+        return None
+    data = resp.json()
+    if "error" in data:
+        return None
+    return data.get("album")
+
+
 def get_similar_to_followed(followed: list[tuple[int, str]], api_key: str, limit: int = 50, per_artist_limit: int = 15) -> list[dict]:
     """Recommandations basees sur les artistes reellement suivis dans l'app
     (pas sur l'historique d'ecoute Last.fm, qui peut diverger) : pour chaque

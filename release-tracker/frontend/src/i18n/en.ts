@@ -517,7 +517,7 @@ export const en = {
   'lyrics.lookup.error': 'Lookup error',
 
   'wrap.title': 'Wrap',
-  'wrap.subtitle': 'A Spotify-Wrapped-style video of your listening, plus a matching Navidrome playlist.',
+  'wrap.subtitle': 'A Spotify-Wrapped-style story of your listening, plus a matching Navidrome playlist.',
   'wrap.periodLabel': 'Period',
   'wrap.periodYear': 'Past year',
   'wrap.periodMonth': 'Past month',
@@ -527,11 +527,26 @@ export const en = {
   'wrap.statusGenerating': 'Generating…',
   'wrap.statusDone': 'Ready',
   'wrap.statusError': 'Error',
-  'wrap.play': 'Play',
+  'wrap.play': 'View my Wrap',
   'wrap.delete': 'Delete',
-  'wrap.deleteConfirm': 'Delete this wrap? The video and its Navidrome playlist will be removed too.',
+  'wrap.deleteConfirm': 'Delete this wrap? Its Navidrome playlist will be removed too.',
   'wrap.playlistLinked': 'Navidrome playlist created',
   'wrap.createFailed': 'Could not start the wrap',
+
+  'wrap.story.yourWrap': 'Your Wrap',
+  'wrap.story.totalPlaysTitle': 'Total plays',
+  'wrap.story.minutesTitle': 'Estimated listening time',
+  'wrap.story.minutesSub': (vars) => `that's about ${vars.hours} hours`,
+  'wrap.story.playsSuffix': 'plays',
+  'wrap.story.topArtistsTitle': 'Your artists of the moment',
+  'wrap.story.topTracksTitle': 'Your most played tracks',
+  'wrap.story.topAlbumTitle': 'Your album of the moment',
+  'wrap.story.outroTitle': "That's a wrap!",
+  'wrap.story.outroSub': (vars) => `${vars.count} different artists discovered or rediscovered`,
+  'wrap.story.playlistReady': 'Your playlist is ready on Navidrome',
+  'wrap.story.close': 'Close',
+  'wrap.story.previous': 'Previous',
+  'wrap.story.next': 'Next',
 } satisfies Record<string, TranslationValue>
 
 export type TranslationKey = keyof typeof en

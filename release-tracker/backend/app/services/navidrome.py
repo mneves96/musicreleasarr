@@ -3,6 +3,7 @@ release est deja possedee (pas d'acces disque direct, tout passe par l'API)."""
 
 import hashlib
 import secrets
+from urllib.parse import urlencode
 
 import httpx
 
@@ -125,6 +126,27 @@ def delete_playlist(base_url: str, username: str, password: str, playlist_id: st
         params={**_auth_params(username, password), "id": playlist_id},
         timeout=15,
     )
+
+
+def get_song(base_url: str, username: str, password: str, song_id: str) -> dict | None:
+    """Lecture directe d'une piste par son id (pas de recherche floue,
+    contrairement a find_matching_song) - utilise pour relire sa duree avant
+    de couper un extrait audio (voir services/wrap_audio.py)."""
+    resp = httpx.get(
+        f"{base_url.rstrip('/')}/rest/getSong.view",
+        params={**_auth_params(username, password), "id": song_id},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    body = resp.json().get("subsonic-response", {})
+    return body.get("song")
+
+
+def stream_url(base_url: str, username: str, password: str, song_id: str) -> str:
+    """URL signee rest/stream.view pour une piste - ne telecharge rien,
+    ffmpeg lit directement ce flux HTTP (voir services/wrap_audio.py)."""
+    params = {**_auth_params(username, password), "id": song_id}
+    return f"{base_url.rstrip('/')}/rest/stream.view?{urlencode(params)}"
 
 
 def get_owned_track_titles(
