@@ -169,12 +169,22 @@ def stream_url(base_url: str, username: str, password: str, song_id: str) -> str
     return f"{base_url.rstrip('/')}/rest/stream.view?{urlencode(params)}"
 
 
+def _raise_with_body(resp: httpx.Response) -> None:
+    """Comme raise_for_status(), mais inclut le corps de la reponse dans le
+    message - sans ca, une erreur de l'API native de Navidrome (ex. "Not
+    authenticated", "artwork upload is disabled") finissait en traceback
+    generique cote serveur sans jamais dire CE que Navidrome avait repondu
+    (vecu avec le mauvais en-tete d'authentification, corrige depuis)."""
+    if resp.status_code >= 400:
+        raise RuntimeError(f"Navidrome a répondu {resp.status_code} : {resp.text[:300]}")
+
+
 def _native_login(base_url: str, username: str, password: str) -> str | None:
     """Jeton JWT pour l'API native de Navidrome (son propre /auth/login, pas
     Subsonic) - necessaire pour des operations que Subsonic n'expose pas,
     comme la pochette d'une playlist (voir upload_playlist_image)."""
     resp = httpx.post(f"{base_url.rstrip('/')}/auth/login", json={"username": username, "password": password}, timeout=10)
-    resp.raise_for_status()
+    _raise_with_body(resp)
     return resp.json().get("token")
 
 
@@ -187,13 +197,17 @@ def upload_playlist_image(base_url: str, username: str, password: str, playlist_
     token = _native_login(base_url, username, password)
     if not token:
         return
+    # L'API native de Navidrome n'accepte PAS l'en-tete standard Authorization
+    # pour son JWT - verifie dans son code source (server/auth.go) : seul un
+    # en-tete custom "X-ND-Authorization" (meme prefixe "Bearer ") est
+    # reconnu, sinon 401 "Not authenticated" silencieusement avale ici.
     resp = httpx.post(
         f"{base_url.rstrip('/')}/api/playlist/{playlist_id}/image",
-        headers={"Authorization": f"Bearer {token}"},
+        headers={"X-ND-Authorization": f"Bearer {token}"},
         files={"image": ("cover.jpg", image_bytes, "image/jpeg")},
         timeout=15,
     )
-    resp.raise_for_status()
+    _raise_with_body(resp)
 
 
 def get_owned_track_titles(
