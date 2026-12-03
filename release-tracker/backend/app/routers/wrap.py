@@ -19,7 +19,7 @@ from ..db import DATA_DIR, SessionLocal, get_db
 from ..models import Wrap, WrapStatus
 from ..schemas import WrapCreateIn, WrapOut
 from ..scheduler import get_settings
-from ..services import lastfm, navidrome, wrap_audio, wrap_stats
+from ..services import navidrome, wrap_audio, wrap_cover, wrap_stats
 
 logger = logging.getLogger("dedieufy.wrap")
 
@@ -49,45 +49,53 @@ def _resolve_song(settings, cache: dict[tuple[str, str], dict | None], artist: s
     return song
 
 
+def _cover_art_url(cover_art_id: str | None) -> str | None:
+    if not cover_art_id:
+        return None
+    return f"/api/navidrome/cover-art/{cover_art_id}"
+
+
 def _enrich_media(settings, stats: dict) -> dict[tuple[str, str], dict | None]:
     """Enrichit stats["top_artists"/"top_tracks"/"top_albums"] EN PLACE avec
-    image_url (Last.fm) et song_id (Navidrome) - best-effort, champs a None
-    si rien ne matche (le frontend degrade gracieusement, slide sans photo/
-    sans musique). Renvoie le cache de matching utilise, reutilise ensuite
-    par _build_playlist pour ne pas rechercher deux fois les memes pistes."""
-    api_key = settings.lastfm_api_key
+    image_url et song_id - best-effort, champs a None si rien ne matche (le
+    frontend degrade gracieusement, slide sans photo/sans musique). Renvoie
+    le cache de matching utilise, reutilise ensuite par _build_playlist pour
+    ne pas rechercher deux fois les memes pistes.
+
+    Images resolues via la pochette Navidrome (coverArt) des morceaux/
+    artistes matches, PAS via l'API Last.fm (artist.getinfo/track.getinfo/
+    album.getinfo) - en plus d'etre sujette aux memes blocages que
+    user.getrecenttracks (voir wrap_stats.py), c'est une source moins fiable
+    que la bibliotheque realmente possedee par l'utilisateur."""
     song_cache: dict[tuple[str, str], dict | None] = {}
 
     for artist in stats["top_artists"]:
         artist["image_url"] = None
-        if api_key:
+        if _navidrome_ready(settings):
             try:
-                artist["image_url"] = lastfm.best_image(lastfm.get_artist_info(artist["name"], api_key))
+                found = navidrome.find_matching_artist(
+                    settings.navidrome_url, settings.navidrome_username, settings.navidrome_password, artist["name"]
+                )
+                artist["image_url"] = _cover_art_url((found or {}).get("coverArt"))
             except Exception:
                 pass
 
     for track in stats["top_tracks"]:
-        track["image_url"] = None
-        if api_key:
-            try:
-                info = lastfm.get_track_info(track["artist"], track["track"], api_key)
-                track["image_url"] = lastfm.best_image((info or {}).get("album"))
-            except Exception:
-                pass
         song = _resolve_song(settings, song_cache, track["artist"], track["track"])
         track["song_id"] = song.get("id") if song else None
+        track["image_url"] = _cover_art_url((song or {}).get("coverArt"))
 
     for album in stats["top_albums"]:
-        album["image_url"] = None
-        if api_key:
-            try:
-                album["image_url"] = lastfm.best_image(lastfm.get_album_info(album["artist"], album["album"], api_key))
-            except Exception:
-                pass
         # Pas de piste "representative" dediee par album cote wrap_stats -
-        # repli sur un top titre du meme artiste deja resolu ci-dessus.
+        # repli sur un top titre du meme artiste deja resolu ci-dessus, dont
+        # la pochette sert aussi pour l'album (meme source Navidrome).
         same_artist_track = next((t for t in stats["top_tracks"] if t["artist"] == album["artist"] and t["song_id"]), None)
-        album["song_id"] = same_artist_track["song_id"] if same_artist_track else None
+        if same_artist_track:
+            album["song_id"] = same_artist_track["song_id"]
+            album["image_url"] = same_artist_track["image_url"]
+        else:
+            album["song_id"] = None
+            album["image_url"] = None
 
     return song_cache
 
@@ -109,13 +117,26 @@ def _build_playlist(settings, stats: dict, label: str, song_cache: dict[tuple[st
         return None
 
     try:
-        return navidrome.create_playlist(
+        playlist_id = navidrome.create_playlist(
             settings.navidrome_url, settings.navidrome_username, settings.navidrome_password,
             f"Wrap {label}", song_ids,
         )
     except Exception:
         logger.exception("Échec de création de la playlist Navidrome pour le wrap %s", label)
         return None
+
+    if playlist_id:
+        # Best-effort : Navidrome genere deja une mosaique par defaut, une
+        # pochette custom est juste un plus - jamais bloquant pour le wrap.
+        try:
+            navidrome.upload_playlist_image(
+                settings.navidrome_url, settings.navidrome_username, settings.navidrome_password,
+                playlist_id, wrap_cover.generate_cover_image(),
+            )
+        except Exception:
+            logger.exception("Échec d'envoi de la pochette pour la playlist du wrap %s", label)
+
+    return playlist_id
 
 
 def _cleanup_wrap_artifacts(settings, wrap: Wrap) -> None:

@@ -252,23 +252,6 @@ body {
   }
 }
 
-/* Story "Wrap" (voir components/WrapStoryPlayer.tsx) - barre de progression
-   par slide : duree/pause pilotees en JS via animationDuration/
-   animationPlayState inline, le remplissage lui-meme reste en CSS pur. */
-.wrap-progress-fill {
-  animation-name: wrap-progress-fill;
-  animation-timing-function: linear;
-  animation-fill-mode: forwards;
-}
-@keyframes wrap-progress-fill {
-  from {
-    width: 0%;
-  }
-  to {
-    width: 100%;
-  }
-}
-
 /* Entree du texte d'un slide (titre, chiffres, lignes de classement) -
    decalee par slide/ligne via animation-delay inline. */
 .animate-wrap-fade-in-up {

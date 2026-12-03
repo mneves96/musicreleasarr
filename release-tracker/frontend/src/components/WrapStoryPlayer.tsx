@@ -16,10 +16,12 @@ const GRADIENTS = [
   'linear-gradient(160deg, #190837 0%, #6e0f5f 100%)',
 ]
 
+// Duree utilisee uniquement pour l'animation de comptage des gros chiffres
+// (useCountUp) - plus pour un defilement automatique, retire a la demande de
+// l'utilisateur (on avance seulement au tap, le temps de regarder les tops).
 const STAT_MS = 4500
 const LIST_MS = 7500
 const SPOTLIGHT_MS = 6500
-const HOLD_THRESHOLD_MS = 250
 
 type Slide =
   | { kind: 'intro'; periodLabel: string; durationMs: number; songId: string | null }
@@ -261,12 +263,13 @@ export default function WrapStoryPlayer({ wrap, periodLabel, onClose }: { wrap: 
   const player = usePlayer()
   const slides = useMemo(() => buildSlides(wrap, periodLabel), [wrap, periodLabel])
   const [index, setIndex] = useState(0)
-  const [paused, setPaused] = useState(false)
   const audioRef = useRef<HTMLAudioElement>(null)
-  const pressStartRef = useRef(0)
+  // Piste jouee par le slide PRECEDENT - permet de ne pas reinitialiser la
+  // lecture quand deux slides consecutifs partagent la meme musique (voir
+  // l'effet audio plus bas).
+  const lastSongIdRef = useRef<string | null>(null)
 
   const slide = slides[index]
-  const isLast = index >= slides.length - 1
 
   // Un seul lecteur audio global dans l'app (iframe YouTube, voir
   // PlayerContext) - aucune coordination existante, on le coupe nous-memes
@@ -279,14 +282,6 @@ export default function WrapStoryPlayer({ wrap, periodLabel, onClose }: { wrap: 
   const goNext = useCallback(() => setIndex((i) => Math.min(slides.length - 1, i + 1)), [slides.length])
   const goPrev = useCallback(() => setIndex((i) => Math.max(0, i - 1)), [])
 
-  // Avance automatique apres la duree du slide - jamais sur le dernier
-  // (on laisse l'utilisateur fermer quand il veut, pas de fermeture forcee).
-  useEffect(() => {
-    if (paused || isLast || !slide) return
-    const timeout = window.setTimeout(goNext, slide.durationMs)
-    return () => window.clearTimeout(timeout)
-  }, [index, paused, isLast, slide, goNext])
-
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') onClose()
@@ -297,41 +292,31 @@ export default function WrapStoryPlayer({ wrap, periodLabel, onClose }: { wrap: 
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [goNext, goPrev, onClose])
 
-  // Musique de fond : redemarre a chaque entree de slide, coupee en sortie.
+  // Musique de fond : ne redemarre que si le slide change de piste (sinon
+  // elle continue de jouer normalement, sans coupure, entre deux slides qui
+  // partagent le meme morceau) - boucle tant que le slide reste affiche,
+  // l'utilisateur controlant lui-meme le rythme (pas de defilement force).
   useEffect(() => {
     const audio = audioRef.current
     if (!audio || !slide) return
+    if (slide.songId === lastSongIdRef.current) return
+    lastSongIdRef.current = slide.songId
     if (slide.songId) {
       audio.src = wrapPreviewAudioUrl(slide.songId)
-      audio.currentTime = 0
+      audio.loop = true
       audio.volume = 0.8
       audio.play().catch(() => {})
     } else {
       audio.pause()
       audio.removeAttribute('src')
     }
-    return () => {
-      audio.pause()
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [index])
+  }, [slide])
 
   useEffect(() => {
-    const audio = audioRef.current
-    if (!audio) return
-    if (paused) audio.pause()
-    else if (audio.src) audio.play().catch(() => {})
-  }, [paused])
-
-  function onPressStart() {
-    pressStartRef.current = Date.now()
-    setPaused(true)
-  }
-  function onPressEnd(action: () => void) {
-    const held = Date.now() - pressStartRef.current
-    setPaused(false)
-    if (held < HOLD_THRESHOLD_MS) action()
-  }
+    return () => {
+      audioRef.current?.pause()
+    }
+  }, [])
 
   if (!slide) return null
   const localeTag = language === 'fr' ? 'fr-FR' : 'en-US'
@@ -344,17 +329,11 @@ export default function WrapStoryPlayer({ wrap, periodLabel, onClose }: { wrap: 
         className="relative w-full h-full sm:w-[420px] sm:h-[90vh] sm:max-h-[860px] sm:rounded-2xl overflow-hidden text-white select-none"
         style={{ background: GRADIENTS[index % GRADIENTS.length] }}
       >
+        {/* Indicateur de position, pas une barre de progression temporisee -
+            on avance seulement au tap, jamais automatiquement. */}
         <div className="absolute top-0 left-0 right-0 flex gap-1 p-3 z-20">
-          {slides.map((s, i) => (
-            <div key={i} className="flex-1 h-1 rounded-full bg-white/25 overflow-hidden">
-              {i < index && <div className="h-full w-full bg-white" />}
-              {i === index && (
-                <div
-                  className="h-full bg-white wrap-progress-fill"
-                  style={{ animationDuration: `${s.durationMs}ms`, animationPlayState: paused ? 'paused' : 'running' }}
-                />
-              )}
-            </div>
+          {slides.map((_, i) => (
+            <div key={i} className={`flex-1 h-1 rounded-full ${i <= index ? 'bg-white' : 'bg-white/25'}`} />
           ))}
         </div>
 
@@ -373,18 +352,12 @@ export default function WrapStoryPlayer({ wrap, periodLabel, onClose }: { wrap: 
         <button
           aria-label={t('wrap.story.previous')}
           className="absolute left-0 top-0 bottom-0 w-1/3 z-10"
-          style={{ touchAction: 'manipulation' }}
-          onPointerDown={onPressStart}
-          onPointerUp={() => onPressEnd(goPrev)}
-          onPointerLeave={() => setPaused(false)}
+          onClick={goPrev}
         />
         <button
           aria-label={t('wrap.story.next')}
           className="absolute right-0 top-0 bottom-0 w-2/3 z-10"
-          style={{ touchAction: 'manipulation' }}
-          onPointerDown={onPressStart}
-          onPointerUp={() => onPressEnd(goNext)}
-          onPointerLeave={() => setPaused(false)}
+          onClick={goNext}
         />
       </div>
     </div>

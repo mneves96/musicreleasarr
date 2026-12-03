@@ -105,6 +105,26 @@ def find_matching_song(
     return None
 
 
+def find_matching_artist(base_url: str, username: str, password: str, artist_name: str) -> dict | None:
+    """Meme principe que _find_matching_album mais pour un artiste - utilise
+    pour recuperer sa pochette (champ coverArt, deja alimentee par Navidrome
+    - mosaique d'albums ou image resolue par ses propres moyens) plutot que
+    de dependre de l'API Last.fm (voir routers/wrap.py:_enrich_media)."""
+    resp = httpx.get(
+        f"{base_url.rstrip('/')}/rest/search3.view",
+        params={**_auth_params(username, password), "query": artist_name, "albumCount": 0, "artistCount": 20, "songCount": 0},
+        timeout=10,
+    )
+    resp.raise_for_status()
+    body = resp.json().get("subsonic-response", {})
+    artists = body.get("searchResult3", {}).get("artist", [])
+
+    for artist in artists:
+        if similarity(artist_name, artist.get("name", "")) >= ARTIST_THRESHOLD:
+            return artist
+    return None
+
+
 def create_playlist(base_url: str, username: str, password: str, name: str, song_ids: list[str]) -> str | None:
     """Cree une playlist Navidrome avec les pistes donnees (songId repete une
     fois par id - httpx encode nativement une valeur de type list ainsi,
@@ -147,6 +167,33 @@ def stream_url(base_url: str, username: str, password: str, song_id: str) -> str
     ffmpeg lit directement ce flux HTTP (voir services/wrap_audio.py)."""
     params = {**_auth_params(username, password), "id": song_id}
     return f"{base_url.rstrip('/')}/rest/stream.view?{urlencode(params)}"
+
+
+def _native_login(base_url: str, username: str, password: str) -> str | None:
+    """Jeton JWT pour l'API native de Navidrome (son propre /auth/login, pas
+    Subsonic) - necessaire pour des operations que Subsonic n'expose pas,
+    comme la pochette d'une playlist (voir upload_playlist_image)."""
+    resp = httpx.post(f"{base_url.rstrip('/')}/auth/login", json={"username": username, "password": password}, timeout=10)
+    resp.raise_for_status()
+    return resp.json().get("token")
+
+
+def upload_playlist_image(base_url: str, username: str, password: str, playlist_id: str, image_bytes: bytes) -> None:
+    """Definit la pochette d'une playlist via l'API native (pas Subsonic, qui
+    n'a rien d'equivalent) - voir services/wrap_cover.py pour l'image
+    generee et routers/wrap.py pour l'appel (best-effort, la playlist reste
+    valide meme sans pochette custom - Navidrome en genere deja une par
+    defaut, une mosaique des premieres pochettes d'album)."""
+    token = _native_login(base_url, username, password)
+    if not token:
+        return
+    resp = httpx.post(
+        f"{base_url.rstrip('/')}/api/playlist/{playlist_id}/image",
+        headers={"Authorization": f"Bearer {token}"},
+        files={"image": ("cover.jpg", image_bytes, "image/jpeg")},
+        timeout=15,
+    )
+    resp.raise_for_status()
 
 
 def get_owned_track_titles(
