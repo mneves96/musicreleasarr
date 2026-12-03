@@ -50,10 +50,18 @@ RECENT_TRACKS_PAGE_SIZE = 200
 
 def get_recent_tracks(username: str, api_key: str, from_ts: int, to_ts: int) -> list[dict]:
     """Journal brut des scrobbles (pas des stats agregees par periode glissante
-    comme user.getTopArtists/period=) entre deux timestamps unix, pagine via
-    user.getRecentTracks - utilise quand Last.fm est la source de secours
-    pour les stats d'une periode calendaire exacte (voir
-    services/wrap_stats.py). Lecture publique, cle API seule suffit."""
+    comme user.getTopArtists/period=) entre deux timestamps unix - utilise
+    quand Last.fm est la source de secours pour les stats d'une periode
+    calendaire exacte (voir services/wrap_stats.py). Lecture publique, cle
+    API seule suffit.
+
+    N'utilise PAS les parametres from/to de l'API elle-meme pour filtrer -
+    gotcha connu/documente chez plusieurs clients tiers : leur combinaison
+    est peu fiable et peut renvoyer une liste vide meme avec des scrobbles
+    dans la fenetre demandee (meme categorie de probleme que la pagination
+    ListenBrainz corrigee par ailleurs). Pagine donc sans eux (ordre fiable,
+    du plus recent au plus ancien) et filtre nous-memes cote client, en
+    arretant des qu'on depasse from_ts vers le passe."""
     tracks: list[dict] = []
     page = 1
     while True:
@@ -64,8 +72,6 @@ def get_recent_tracks(username: str, api_key: str, from_ts: int, to_ts: int) -> 
                 "user": username,
                 "api_key": api_key,
                 "format": "json",
-                "from": from_ts,
-                "to": to_ts,
                 "limit": RECENT_TRACKS_PAGE_SIZE,
                 "page": page,
             },
@@ -78,9 +84,25 @@ def get_recent_tracks(username: str, api_key: str, from_ts: int, to_ts: int) -> 
             break
         recent = data.get("recenttracks", {})
         page_tracks = recent.get("track", [])
-        # Une ecoute en cours ("nowplaying") n'a pas de date/uts - hors
-        # periode par definition, on l'ignore plutot que de la compter.
-        tracks.extend(t for t in page_tracks if not t.get("@attr", {}).get("nowplaying"))
+        if not page_tracks:
+            break
+
+        reached_before_window = False
+        for item in page_tracks:
+            # Une ecoute en cours ("nowplaying") n'a pas de date/uts - hors
+            # periode par definition, on l'ignore plutot que de la compter.
+            if item.get("@attr", {}).get("nowplaying"):
+                continue
+            uts = int((item.get("date") or {}).get("uts") or 0)
+            if uts >= to_ts:
+                continue
+            if uts < from_ts:
+                reached_before_window = True
+                break
+            tracks.append(item)
+
+        if reached_before_window:
+            break
         total_pages = int(recent.get("@attr", {}).get("totalPages", 1))
         if page >= total_pages:
             break
