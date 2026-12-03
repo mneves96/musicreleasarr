@@ -66,7 +66,17 @@ def collect_period_stats(settings: Settings, start: date, end: date) -> dict | N
         return None
 
     start_ts, end_ts = _to_ts(start), _to_ts(end)
-    plays = _normalize_lastfm(lastfm.get_recent_tracks(settings.lastfm_username, settings.lastfm_api_key, start_ts, end_ts))
+    # api_secret/session_key (connexion complete du compte dans les Reglages,
+    # pas juste la cle API) permettent de signer la requete et de contourner
+    # le reglage de confidentialite "Hide recent listening information" -
+    # voir lastfm.get_recent_tracks pour le detail (403 sinon sur un compte
+    # qui l'a active).
+    plays = _normalize_lastfm(
+        lastfm.get_recent_tracks(
+            settings.lastfm_username, settings.lastfm_api_key, start_ts, end_ts,
+            api_secret=settings.lastfm_api_secret, session_key=settings.lastfm_session_key,
+        )
+    )
 
     if not plays:
         return None

@@ -48,12 +48,22 @@ def get_user_info(username: str, api_key: str) -> dict | None:
 RECENT_TRACKS_PAGE_SIZE = 200
 
 
-def get_recent_tracks(username: str, api_key: str, from_ts: int, to_ts: int) -> list[dict]:
+def get_recent_tracks(
+    username: str, api_key: str, from_ts: int, to_ts: int, api_secret: str | None = None, session_key: str | None = None
+) -> list[dict]:
     """Journal brut des scrobbles (pas des stats agregees par periode glissante
     comme user.getTopArtists/period=) entre deux timestamps unix - utilise
-    quand Last.fm est la source de secours pour les stats d'une periode
-    calendaire exacte (voir services/wrap_stats.py). Lecture publique, cle
-    API seule suffit.
+    pour les stats du Wrap (voir services/wrap_stats.py).
+
+    Verifie manuellement (403 Forbidden reproduit) : un compte dont le
+    reglage de confidentialite "Hide recent listening information" est
+    active refuse user.getrecenttracks a une requete non authentifiee, meme
+    avec une cle API valide - la encore un gotcha Last.fm, pas documente
+    clairement. Passe api_secret+session_key (connexion complete du compte
+    dans les Reglages, pas juste la cle API) pour signer la requete et
+    acceder aux donnees comme le proprietaire du compte, qui contourne cette
+    restriction. Sans ces deux-la, reste en lecture publique (fonctionne
+    pour un compte dont le parametre ci-dessus n'est pas active).
 
     N'utilise PAS les parametres from/to de l'API elle-meme pour filtrer -
     gotcha connu/documente chez plusieurs clients tiers : leur combinaison
@@ -66,28 +76,27 @@ def get_recent_tracks(username: str, api_key: str, from_ts: int, to_ts: int) -> 
     Leve une exception sur toute erreur HTTP/API plutot que de l'avaler
     silencieusement (comme le faisait une version precedente) : un Wrap qui
     echoue a cause d'une vraie erreur Last.fm (cle invalide, utilisateur
-    introuvable, limite de requetes...) doit le dire dans error_message,
-    pas se presenter comme un "Aucune écoute trouvée" trompeur qui laisse
-    croire a une periode vide."""
+    introuvable, limite de requetes, compte prive...) doit le dire dans
+    error_message, pas se presenter comme un "Aucune écoute trouvée"
+    trompeur qui laisse croire a une periode vide."""
     tracks: list[dict] = []
     page = 1
     while True:
-        resp = httpx.get(
-            BASE_URL,
-            params={
-                "method": "user.getrecenttracks",
-                "user": username,
-                "api_key": api_key,
-                "format": "json",
-                "limit": RECENT_TRACKS_PAGE_SIZE,
-                "page": page,
-            },
-            timeout=15,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        if "error" in data:
-            raise RuntimeError(data.get("message") or f"Erreur Last.fm ({data['error']})")
+        params = {
+            "method": "user.getrecenttracks",
+            "user": username,
+            "api_key": api_key,
+            "limit": str(RECENT_TRACKS_PAGE_SIZE),
+            "page": str(page),
+        }
+        if api_secret and session_key:
+            data = _signed_get({**params, "sk": session_key}, api_secret)
+        else:
+            resp = httpx.get(BASE_URL, params={**params, "format": "json"}, timeout=15)
+            resp.raise_for_status()
+            data = resp.json()
+            if "error" in data:
+                raise RuntimeError(data.get("message") or f"Erreur Last.fm ({data['error']})")
         recent = data.get("recenttracks", {})
         page_tracks = recent.get("track", [])
         # Gotcha Last.fm connu : un resultat a un seul element est renvoye
