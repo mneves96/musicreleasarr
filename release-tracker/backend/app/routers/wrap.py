@@ -175,8 +175,8 @@ def _generate_wrap_in_background(wrap_id: int) -> None:
 @router.post("", response_model=WrapOut)
 def create_wrap(payload: WrapCreateIn, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     settings = get_settings(db)
-    if not (settings.lastfm_username and settings.lastfm_api_key):
-        raise HTTPException(422, "Last.fm n'est pas configuré")
+    if not settings.listenbrainz_username and not (settings.lastfm_username and settings.lastfm_api_key):
+        raise HTTPException(422, "Aucun service de scrobbling (ListenBrainz ou Last.fm) n'est configuré")
 
     start, end = wrap_stats.resolve_period(payload.period_type)
 
