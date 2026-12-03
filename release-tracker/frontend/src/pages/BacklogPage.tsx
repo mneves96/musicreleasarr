@@ -502,8 +502,21 @@ export default function BacklogPage() {
     if (item) discardItem(item)
   }
 
+  // Suppression reellement destructrice (le fichier disparait du NAS, pas
+  // juste de cette liste) - confirmee une seule fois pour tout le lot, pas
+  // par fichier (sinon confirmer N fois de suite pour N fichiers selectionnes).
   function discardSelected() {
+    if (selectedIds.size === 0) return
+    if (!window.confirm(t('backlog.discardSelectedConfirm', { count: selectedIds.size }))) return
     for (const id of selectedIds) discardById(id)
+  }
+
+  function confirmDiscardById(itemId: number) {
+    if (window.confirm(t('backlog.discardConfirm'))) discardById(itemId)
+  }
+
+  function confirmDiscardItem(item: TaggingItem) {
+    if (window.confirm(t('backlog.discardConfirm'))) discardItem(item)
   }
 
   async function discardItem(item: TaggingItem) {
@@ -764,7 +777,7 @@ export default function BacklogPage() {
             {searchMessage && <span className="text-xs text-app-text-faint">{searchMessage}</span>}
           </div>
           <div className="flex-1 overflow-y-auto min-h-0 pr-1 border border-app-border rounded-lg bg-app-bg/40 p-2">
-            <FileTree items={unclusteredItems} selectedIds={selectedIds} onToggleSelect={toggleSelect} onDiscard={discardById} />
+            <FileTree items={unclusteredItems} selectedIds={selectedIds} onToggleSelect={toggleSelect} onDiscard={confirmDiscardById} />
           </div>
         </div>
 
@@ -797,7 +810,7 @@ export default function BacklogPage() {
                   onUnassign={(key) => unassign(release.release_id, key)}
                   onConfirmPair={(item, track, key) => confirmPair(item, track, release.release_id, key)}
                   onConfirmAlbum={() => confirmAlbum(release.release_id)}
-                  onDiscard={discardItem}
+                  onDiscard={confirmDiscardItem}
                   onRescan={rescanItem}
                   onEditChange={(itemId, edit) => setEdits((prev) => ({ ...prev, [itemId]: edit }))}
                   onConfirmManual={confirmManual}

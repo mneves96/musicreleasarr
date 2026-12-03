@@ -131,7 +131,7 @@ def _build_playlist(settings, stats: dict, label: str, song_cache: dict[tuple[st
         try:
             navidrome.upload_playlist_image(
                 settings.navidrome_url, settings.navidrome_username, settings.navidrome_password,
-                playlist_id, wrap_cover.generate_cover_image(),
+                playlist_id, wrap_cover.generate_cover_image(label),
             )
         except Exception:
             logger.exception("Échec d'envoi de la pochette pour la playlist du wrap %s", label)

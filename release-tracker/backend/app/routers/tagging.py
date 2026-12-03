@@ -4,9 +4,12 @@ forme d'arborescence complete (TaggingItemOut.relative_path), et permet de les
 rapprocher d'un album - recherche MusicBrainz automatique piste par piste
 (scope "artistes suivis" ou "tout MusicBrainz"), recherche manuelle, ou
 glisser-deposer entre albums/dossiers - avant confirmation explicite du
-tagging + rangement. Rien n'est ecrit sur le disque sans un appel a /confirm."""
+tagging + rangement. Rien n'est ecrit/deplace sur le disque sans un appel a
+/confirm ; /discard (DELETE) fait exception et supprime reellement le
+fichier correspondant (voir discard() ci-dessous)."""
 
 import logging
+import os
 
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
@@ -236,7 +239,25 @@ def rescan(item_id: int, db: Session = Depends(get_db)):
 
 @router.delete("/{item_id}")
 def discard(item_id: int, db: Session = Depends(get_db)):
+    """Retire un fichier du backlog ET le supprime reellement du disque (pas
+    juste la ligne en base) - sinon le fichier reste sur le NAS et reapparait
+    au prochain scan comme un nouveau fichier "en vrac" non identifie."""
     item = _get_item_or_404(item_id, db)
+    if os.path.isfile(item.source_path):
+        try:
+            os.remove(item.source_path)
+        except OSError as exc:
+            raise HTTPException(500, f"Impossible de supprimer le fichier sur le disque : {exc}")
+        # Nettoyage du dossier parent s'il est devenu vide (ex. dernier
+        # fichier d'un album retire du backlog) - un seul niveau, pour ne
+        # jamais risquer de supprimer un dossier partage avec autre chose.
+        parent = os.path.dirname(item.source_path)
+        try:
+            if parent and not os.listdir(parent):
+                os.rmdir(parent)
+        except OSError:
+            logger.exception("Échec de nettoyage du dossier vide %s", parent)
+
     db.delete(item)
     db.commit()
     return {"status": "ok"}
