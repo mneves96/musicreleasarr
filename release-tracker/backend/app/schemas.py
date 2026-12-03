@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
-from .models import DownloadStatus, LyricsStatus, OwnershipStatus, ReleaseType, TaggingStatus
+from .models import DownloadStatus, LyricsStatus, OwnershipStatus, ReleaseType, TaggingStatus, WrapPeriodType, WrapStatus
 
 
 class ArtistSearchResult(BaseModel):
@@ -465,3 +465,24 @@ class LyricsTrackOut(BaseModel):
 class LyricsTrackPage(BaseModel):
     items: list[LyricsTrackOut]
     total: int
+
+
+class WrapCreateIn(BaseModel):
+    period_type: WrapPeriodType
+    # Langue de l'interface au moment de la generation - figee dans la video
+    # (texte incruste dans les pixels, pas re-traduisible apres coup).
+    language: Literal["fr", "en"] = "en"
+
+
+class WrapOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    period_type: WrapPeriodType
+    period_start: date
+    period_end: date
+    status: WrapStatus
+    error_message: str | None
+    navidrome_playlist_id: str | None
+    stats_json: dict | None
+    created_at: datetime

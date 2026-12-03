@@ -515,6 +515,23 @@ export const en = {
   'lyrics.lookup.not_found': 'Not found on lrclib',
   'lyrics.lookup.no_tags': 'Missing artist/title tags',
   'lyrics.lookup.error': 'Lookup error',
+
+  'wrap.title': 'Wrap',
+  'wrap.subtitle': 'A Spotify-Wrapped-style video of your listening, plus a matching Navidrome playlist.',
+  'wrap.periodLabel': 'Period',
+  'wrap.periodYear': 'Past year',
+  'wrap.periodMonth': 'Past month',
+  'wrap.generate': 'Generate',
+  'wrap.generating': 'Generating…',
+  'wrap.noWraps': 'No wrap generated yet.',
+  'wrap.statusGenerating': 'Generating…',
+  'wrap.statusDone': 'Ready',
+  'wrap.statusError': 'Error',
+  'wrap.play': 'Play',
+  'wrap.delete': 'Delete',
+  'wrap.deleteConfirm': 'Delete this wrap? The video and its Navidrome playlist will be removed too.',
+  'wrap.playlistLinked': 'Navidrome playlist created',
+  'wrap.createFailed': 'Could not start the wrap',
 } satisfies Record<string, TranslationValue>
 
 export type TranslationKey = keyof typeof en

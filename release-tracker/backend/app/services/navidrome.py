@@ -75,6 +75,58 @@ def album_exists(base_url: str, username: str, password: str, artist_name: str, 
     return _find_matching_album(base_url, username, password, artist_name, album_title) is not None
 
 
+def find_matching_song(
+    base_url: str, username: str, password: str, artist_name: str, track_title: str
+) -> dict | None:
+    """Meme principe que _find_matching_album mais pour une piste - utilise
+    pour reconstituer une playlist Navidrome a partir de titres scrobbles
+    (voir services/wrap_stats.py)."""
+    resp = httpx.get(
+        f"{base_url.rstrip('/')}/rest/search3.view",
+        params={
+            **_auth_params(username, password),
+            "query": track_title,
+            "albumCount": 0,
+            "artistCount": 0,
+            "songCount": 20,
+        },
+        timeout=10,
+    )
+    resp.raise_for_status()
+    body = resp.json().get("subsonic-response", {})
+    songs = body.get("searchResult3", {}).get("song", [])
+
+    for song in songs:
+        title_score = similarity(track_title, song.get("title", ""))
+        artist_score = similarity(artist_name, song.get("artist", ""))
+        if title_score >= TITLE_THRESHOLD and artist_score >= ARTIST_THRESHOLD:
+            return song
+    return None
+
+
+def create_playlist(base_url: str, username: str, password: str, name: str, song_ids: list[str]) -> str | None:
+    """Cree une playlist Navidrome avec les pistes donnees (songId repete une
+    fois par id - httpx encode nativement une valeur de type list ainsi,
+    meme mecanisme que artist_mbids dans services/listenbrainz.py). Renvoie
+    l'id de la playlist creee, ou None si Navidrome n'en a pas renvoye."""
+    resp = httpx.get(
+        f"{base_url.rstrip('/')}/rest/createPlaylist.view",
+        params={**_auth_params(username, password), "name": name, "songId": song_ids},
+        timeout=15,
+    )
+    resp.raise_for_status()
+    body = resp.json().get("subsonic-response", {})
+    return body.get("playlist", {}).get("id")
+
+
+def delete_playlist(base_url: str, username: str, password: str, playlist_id: str) -> None:
+    httpx.get(
+        f"{base_url.rstrip('/')}/rest/deletePlaylist.view",
+        params={**_auth_params(username, password), "id": playlist_id},
+        timeout=15,
+    )
+
+
 def get_owned_track_titles(
     base_url: str, username: str, password: str, artist_name: str, album_title: str
 ) -> list[str] | None:

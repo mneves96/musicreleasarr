@@ -81,6 +81,15 @@ export function LyricsIcon({ className = 'w-4 h-4' }: IconProps) {
   )
 }
 
+export function WrapIcon({ className = 'w-4 h-4' }: IconProps) {
+  return (
+    <svg {...common} className={className}>
+      <path d="M12 3v3M5 7l2 2M19 7l-2 2" />
+      <path d="M12 9l2.1 4.3 4.7.7-3.4 3.3.8 4.7L12 19.7l-4.2 2.3.8-4.7-3.4-3.3 4.7-.7L12 9z" />
+    </svg>
+  )
+}
+
 export function NavidromeNavIcon({ className = 'w-4 h-4' }: IconProps) {
   return (
     <svg {...common} className={className}>

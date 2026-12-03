@@ -18,6 +18,7 @@ import {
   MenuIcon,
   NavidromeNavIcon,
   SettingsIcon,
+  WrapIcon,
 } from './NavIcons'
 
 const METUBE_POLL_MS = 6000
@@ -189,6 +190,10 @@ export default function Layout() {
           <NavLink to="/lyrics" className={navLinkClass}>
             <LyricsIcon className="w-4 h-4 shrink-0" />
             Lyrics
+          </NavLink>
+          <NavLink to="/wrap" className={navLinkClass}>
+            <WrapIcon className="w-4 h-4 shrink-0" />
+            Wrap
           </NavLink>
         </nav>
         <div className="px-2 py-2 border-t border-app-border">

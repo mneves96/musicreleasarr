@@ -308,6 +308,48 @@ export interface GithubRelease {
   preview: string
 }
 
+export type WrapPeriodType = 'year' | 'month'
+export type WrapStatus = 'generating' | 'done' | 'error'
+
+export interface WrapTopArtist {
+  name: string
+  plays: number
+}
+export interface WrapTopTrack {
+  artist: string
+  track: string
+  plays: number
+}
+export interface WrapTopAlbum {
+  artist: string
+  album: string
+  plays: number
+}
+export interface WrapStats {
+  total_plays: number
+  distinct_artists: number
+  total_minutes: number
+  top_artists: WrapTopArtist[]
+  top_tracks: WrapTopTrack[]
+  top_albums: WrapTopAlbum[]
+}
+
+export interface Wrap {
+  id: number
+  period_type: WrapPeriodType
+  period_start: string
+  period_end: string
+  status: WrapStatus
+  error_message: string | null
+  navidrome_playlist_id: string | null
+  stats_json: WrapStats | null
+  created_at: string
+}
+
+export function wrapVideoUrl(id: number): string {
+  return `/api/wrap/${id}/video`
+}
+
 export interface AuthStatus {
   needs_setup: boolean
   authenticated: boolean
@@ -554,6 +596,13 @@ export const api = {
   scrobblingStats: () => request<ScrobblingStats>('/scrobbling/stats'),
   redditNavidromePosts: () => request<RedditPost[]>('/reddit/navidrome-posts'),
   githubReleases: (project: 'navidrome' | 'metube') => request<GithubRelease[]>(`/github-releases/${project}`),
+
+  wrap: {
+    list: () => request<Wrap[]>('/wrap'),
+    create: (periodType: WrapPeriodType, language: 'fr' | 'en') =>
+      request<Wrap>('/wrap', { method: 'POST', body: JSON.stringify({ period_type: periodType, language }) }),
+    delete: (id: number) => request<{ ok: boolean }>(`/wrap/${id}`, { method: 'DELETE' }),
+  },
 
   lyrics: {
     stats: () => request<LyricsStats>('/lyrics/stats'),

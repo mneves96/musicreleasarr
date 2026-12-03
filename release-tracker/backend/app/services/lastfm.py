@@ -45,6 +45,49 @@ def get_user_info(username: str, api_key: str) -> dict | None:
     return data.get("user")
 
 
+RECENT_TRACKS_PAGE_SIZE = 200
+
+
+def get_recent_tracks(username: str, api_key: str, from_ts: int, to_ts: int) -> list[dict]:
+    """Journal brut des scrobbles (pas des stats agregees par periode glissante
+    comme user.getTopArtists/period=) entre deux timestamps unix, pagine via
+    user.getRecentTracks - utilise quand Last.fm est la source de secours
+    pour les stats d'une periode calendaire exacte (voir
+    services/wrap_stats.py). Lecture publique, cle API seule suffit."""
+    tracks: list[dict] = []
+    page = 1
+    while True:
+        resp = httpx.get(
+            BASE_URL,
+            params={
+                "method": "user.getrecenttracks",
+                "user": username,
+                "api_key": api_key,
+                "format": "json",
+                "from": from_ts,
+                "to": to_ts,
+                "limit": RECENT_TRACKS_PAGE_SIZE,
+                "page": page,
+            },
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            break
+        data = resp.json()
+        if "error" in data:
+            break
+        recent = data.get("recenttracks", {})
+        page_tracks = recent.get("track", [])
+        # Une ecoute en cours ("nowplaying") n'a pas de date/uts - hors
+        # periode par definition, on l'ignore plutot que de la compter.
+        tracks.extend(t for t in page_tracks if not t.get("@attr", {}).get("nowplaying"))
+        total_pages = int(recent.get("@attr", {}).get("totalPages", 1))
+        if page >= total_pages:
+            break
+        page += 1
+    return tracks
+
+
 def get_artist_info(name: str, api_key: str) -> dict | None:
     if not api_key:
         return None

@@ -336,3 +336,37 @@ class LyricsTrack(Base):
     # l'UI, ex: "HTTP 429 lrclib") et message brut de l'exception.
     lookup_error: Mapped[str | None] = mapped_column(String, nullable=True)
     lookup_error_detail: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class WrapPeriodType(str, enum.Enum):
+    year = "year"
+    month = "month"
+
+
+class WrapStatus(str, enum.Enum):
+    generating = "generating"
+    done = "done"
+    error = "error"
+
+
+class Wrap(Base):
+    """Bilan d'ecoute façon "Spotify Wrapped" (video + playlist Navidrome
+    associee) sur l'annee ou le mois calendaire precedent - voir
+    services/wrap_stats.py et services/wrap_video.py. Genere en tache de
+    fond (voir routers/wrap.py), d'ou le statut : la ligne existe des la
+    requete POST, avant que la video ne soit prete."""
+
+    __tablename__ = "wraps"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    period_type: Mapped[WrapPeriodType] = mapped_column(Enum(WrapPeriodType))
+    period_start: Mapped[date] = mapped_column(Date)
+    period_end: Mapped[date] = mapped_column(Date)
+    status: Mapped[WrapStatus] = mapped_column(Enum(WrapStatus), default=WrapStatus.generating)
+    error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # Chemin relatif a DATA_DIR/wraps/ (pas un chemin absolu, pour rester
+    # valide si DATA_DIR change de point de montage entre deux versions).
+    video_path: Mapped[str | None] = mapped_column(String, nullable=True)
+    navidrome_playlist_id: Mapped[str | None] = mapped_column(String, nullable=True)
+    stats_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)

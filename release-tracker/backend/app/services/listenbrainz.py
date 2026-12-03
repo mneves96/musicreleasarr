@@ -35,6 +35,37 @@ def get_listen_count(username: str) -> int | None:
     return ((resp.json() or {}).get("payload") or {}).get("count")
 
 
+LISTENS_PAGE_SIZE = 100
+
+
+def get_listens(username: str, min_ts: int, max_ts: int) -> list[dict]:
+    """Journal brut des ecoutes (pas les stats agregees ci-dessous) entre deux
+    timestamps unix, pagine en avancant max_ts vers min_ts (l'API renvoie du
+    plus recent au plus ancien) - utilise pour les stats exactes d'une
+    periode calendaire donnee (voir services/wrap_stats.py), que les
+    endpoints /1/stats/* (fenetres glissantes, pas calees sur le calendrier)
+    ne permettent pas de reconstituer avec precision."""
+    listens: list[dict] = []
+    cursor = max_ts
+    while True:
+        resp = httpx.get(
+            f"{API_BASE_URL}/1/user/{username}/listens",
+            params={"min_ts": min_ts, "max_ts": cursor, "count": LISTENS_PAGE_SIZE},
+            timeout=15,
+        )
+        if resp.status_code != 200:
+            break
+        page = ((resp.json() or {}).get("payload") or {}).get("listens", [])
+        if not page:
+            break
+        listens.extend(page)
+        oldest = min(item["listened_at"] for item in page)
+        if len(page) < LISTENS_PAGE_SIZE or oldest <= min_ts:
+            break
+        cursor = oldest - 1
+    return listens
+
+
 def get_top_artists(username: str, count: int = 25, range_: str = "all_time") -> list[dict]:
     """Artistes les plus reellement ecoutes (pas suivis dans l'app) par
     l'utilisateur ListenBrainz sur la periode donnee - sert de graine pour les
