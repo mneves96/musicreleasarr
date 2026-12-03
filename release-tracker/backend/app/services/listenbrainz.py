@@ -10,7 +10,11 @@ ListenBrainz). Un token ne serait requis que pour soumettre des ecoutes
 (scrobbling), deja fait par Navidrome directement - inutile de dupliquer ca.
 """
 
+import logging
+
 import httpx
+
+logger = logging.getLogger("dedieufy.listenbrainz")
 
 API_BASE_URL = "https://api.listenbrainz.org"
 LABS_BASE_URL = "https://labs.api.listenbrainz.org"
@@ -53,18 +57,30 @@ def get_listens(username: str, min_ts: int, max_ts: int) -> list[dict]:
     recuperait donc que la toute premiere page et stoppait aussitot apres
     (crue "complete" a tort des la 1ere iteration).
 
-    Leve sur toute erreur HTTP plutot que de l'avaler silencieusement - meme
-    raisonnement que lastfm.get_recent_tracks, une vraie erreur doit remonter
-    dans error_message du wrap plutot que se deguiser en periode vide."""
+    Leve sur toute erreur HTTP survenant sur la 1ere page (vraie erreur -
+    cle/utilisateur invalide, service injoignable - qui doit remonter dans
+    error_message du wrap plutot que se deguiser en periode vide, meme
+    raisonnement que lastfm.get_recent_tracks). Au-dela de la 1ere page,
+    une periode d'un an peut demander des dizaines de pages successives pour
+    un gros historique (100 ecoutes/page) - une seule requete lente/qui
+    echoue en cours de route ne doit pas faire perdre tout ce qui a deja ete
+    recupere : on s'arrete alors avec les resultats obtenus jusque-la plutot
+    que d'echouer toute la generation du wrap pour un simple alea reseau."""
     listens: list[dict] = []
     cursor = min_ts
     while cursor < max_ts:
-        resp = httpx.get(
-            f"{API_BASE_URL}/1/user/{username}/listens",
-            params={"min_ts": cursor, "max_ts": max_ts, "count": LISTENS_PAGE_SIZE},
-            timeout=15,
-        )
-        resp.raise_for_status()
+        try:
+            resp = httpx.get(
+                f"{API_BASE_URL}/1/user/{username}/listens",
+                params={"min_ts": cursor, "max_ts": max_ts, "count": LISTENS_PAGE_SIZE},
+                timeout=30,
+            )
+            resp.raise_for_status()
+        except httpx.HTTPError:
+            if not listens:
+                raise
+            logger.warning("get_listens interrompu en cours de pagination pour %s, %d écoutes déjà récupérées", username, len(listens), exc_info=True)
+            break
         page = ((resp.json() or {}).get("payload") or {}).get("listens", [])
         if not page:
             break

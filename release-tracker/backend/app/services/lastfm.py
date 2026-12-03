@@ -18,9 +18,12 @@ Voir routers/settings.py pour les endpoints qui orchestrent ce flux.
 """
 
 import hashlib
+import logging
 import re
 
 import httpx
+
+logger = logging.getLogger("dedieufy.lastfm")
 
 BASE_URL = "https://ws.audioscrobbler.com/2.0/"
 _TAG_RE = re.compile(r"<[^>]+>")
@@ -73,12 +76,14 @@ def get_recent_tracks(
     du plus recent au plus ancien) et filtre nous-memes cote client, en
     arretant des qu'on depasse from_ts vers le passe.
 
-    Leve une exception sur toute erreur HTTP/API plutot que de l'avaler
-    silencieusement (comme le faisait une version precedente) : un Wrap qui
-    echoue a cause d'une vraie erreur Last.fm (cle invalide, utilisateur
-    introuvable, limite de requetes, compte prive...) doit le dire dans
-    error_message, pas se presenter comme un "Aucune écoute trouvée"
-    trompeur qui laisse croire a une periode vide."""
+    Leve une exception sur toute erreur HTTP/API survenant sur la 1ere page -
+    une vraie erreur (cle invalide, utilisateur introuvable, compte prive...)
+    doit le dire dans error_message, pas se presenter comme un "Aucune
+    écoute trouvée" trompeur qui laisse croire a une periode vide. Au-dela de
+    la 1ere page, une periode d'un an peut demander de tres nombreuses pages
+    (jusqu'a l'historique complet du compte scanne page par page) - un seul
+    alea reseau en cours de route ne doit pas faire perdre tout ce qui a deja
+    ete recupere : on s'arrete alors avec les resultats obtenus jusque-la."""
     tracks: list[dict] = []
     page = 1
     while True:
@@ -89,14 +94,20 @@ def get_recent_tracks(
             "limit": str(RECENT_TRACKS_PAGE_SIZE),
             "page": str(page),
         }
-        if api_secret and session_key:
-            data = _signed_get({**params, "sk": session_key}, api_secret)
-        else:
-            resp = httpx.get(BASE_URL, params={**params, "format": "json"}, timeout=15)
-            resp.raise_for_status()
-            data = resp.json()
-            if "error" in data:
-                raise RuntimeError(data.get("message") or f"Erreur Last.fm ({data['error']})")
+        try:
+            if api_secret and session_key:
+                data = _signed_get({**params, "sk": session_key}, api_secret)
+            else:
+                resp = httpx.get(BASE_URL, params={**params, "format": "json"}, timeout=30)
+                resp.raise_for_status()
+                data = resp.json()
+                if "error" in data:
+                    raise RuntimeError(data.get("message") or f"Erreur Last.fm ({data['error']})")
+        except (httpx.HTTPError, RuntimeError):
+            if not tracks:
+                raise
+            logger.warning("get_recent_tracks interrompu en cours de pagination pour %s, %d pistes déjà récupérées", username, len(tracks), exc_info=True)
+            break
         recent = data.get("recenttracks", {})
         page_tracks = recent.get("track", [])
         # Gotcha Last.fm connu : un resultat a un seul element est renvoye
