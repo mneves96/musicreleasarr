@@ -74,12 +74,12 @@ def collect_period_stats(settings: Settings, start: date, end: date) -> dict | N
     comme un echec ("rien a montrer") plutot qu'un wrap vide."""
     start_ts, end_ts = _to_ts(start), _to_ts(end)
 
-    if settings.listenbrainz_username:
-        plays = _normalize_listenbrainz(listenbrainz.get_listens(settings.listenbrainz_username, start_ts, end_ts))
-    elif settings.lastfm_username and settings.lastfm_api_key:
+    if settings.lastfm_username and settings.lastfm_api_key:
         plays = _normalize_lastfm(
             lastfm.get_recent_tracks(settings.lastfm_username, settings.lastfm_api_key, start_ts, end_ts)
         )
+    elif settings.listenbrainz_username:
+        plays = _normalize_listenbrainz(listenbrainz.get_listens(settings.listenbrainz_username, start_ts, end_ts))
     else:
         return None
 
