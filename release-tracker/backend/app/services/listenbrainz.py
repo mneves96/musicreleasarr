@@ -214,3 +214,115 @@ def get_recommendations_from_scrobbles(username: str, seed_count: int = 25, limi
     for entry in ranked:
         entry["sources"].sort(key=lambda s: s["score"], reverse=True)
     return ranked[:limit]
+
+
+def get_similar_users(username: str) -> list[dict]:
+    """Utilisateurs ListenBrainz au gout d'ecoute proche - public, sans auth,
+    plafonne a 25 resultats cote serveur (verifie dans le code source
+    ListenBrainz, pas de parametre de pagination). Renvoie [] si
+    l'utilisateur n'existe pas ou n'a pas encore de similarite calculee."""
+    resp = httpx.get(f"{API_BASE_URL}/1/user/{username}/similar-users", timeout=15)
+    if resp.status_code != 200:
+        return []
+    return ((resp.json() or {}).get("payload") or [])
+
+
+def get_user_recent_listens(username: str, count: int = 5) -> list[dict]:
+    """Les N dernieres ecoutes d'un utilisateur (n'importe lequel - l'API est
+    publique pour tous, verifie manuellement : pas de notion de
+    confidentialite cote ListenBrainz aujourd'hui) - une seule page, pas
+    besoin de la pagination complete de get_listens ici, juste "le plus
+    recent" pour chaque utilisateur similaire (voir get_similar_users_feed)."""
+    resp = httpx.get(f"{API_BASE_URL}/1/user/{username}/listens", params={"count": count}, timeout=15)
+    if resp.status_code != 200:
+        return []
+    return ((resp.json() or {}).get("payload") or {}).get("listens", [])
+
+
+SIMILAR_USERS_LIMIT = 15
+
+
+def get_recommendations_from_similar_users(username: str, per_user_artist_count: int = 20, limit: int = 50) -> list[dict]:
+    """Agrege les artistes les plus ecoutes (all_time) par les utilisateurs
+    au gout proche du notre - different de get_recommendations_from_scrobbles
+    (qui part de NOS propres artistes puis cherche des artistes similaires) :
+    ici la graine, c'est l'ecoute d'AUTRES PERSONNES qui nous ressemblent.
+    Meme normalisation que get_recommendations_from_scrobbles (score de
+    chaque contributeur ramene a 0-1 par son propre max avant d'etre pondere
+    par la similarite ListenBrainz, pour qu'un gros ecouteur ne domine pas
+    juste par volume) - sources = utilisateurs ayant fait remonter l'artiste."""
+    similar_users = get_similar_users(username)[:SIMILAR_USERS_LIMIT]
+    if not similar_users:
+        return []
+
+    aggregated: dict[str, dict] = {}
+    for su in similar_users:
+        other = su.get("user_name")
+        similarity = su.get("similarity") or 0
+        if not other:
+            continue
+        artists = get_top_artists(other, count=per_user_artist_count, range_="all_time")
+        if not artists:
+            continue
+        max_count = max((a.get("listen_count") or 0) for a in artists) or 1
+        for a in artists:
+            name = a.get("artist_name")
+            if not name:
+                continue
+            normalized = (a.get("listen_count") or 0) / max_count * similarity
+            key = a.get("artist_mbid") or f"name:{name.lower()}"
+            entry = aggregated.setdefault(
+                key, {"name": name, "mbid": a.get("artist_mbid"), "score": 0.0, "sources": []}
+            )
+            entry["score"] += normalized
+            entry["sources"].append({"user_name": other, "score": normalized})
+
+    ranked = sorted(aggregated.values(), key=lambda e: e["score"], reverse=True)
+    for entry in ranked:
+        entry["sources"].sort(key=lambda s: s["score"], reverse=True)
+    return ranked[:limit]
+
+
+def get_similar_users_feed(username: str, per_user_count: int = 5, limit: int = 30) -> list[dict]:
+    """Equivalent fait-maison du "Network Feed" de listenbrainz.org (page
+    "What are similar users listening to?") : leur propre endpoint
+    (/1/user/{user}/feed/events/listens/similar) exige le token de
+    l'utilisateur CIBLE et refuse tout autre utilisateur - inutilisable ici
+    (on ne detient que le token de CE compte, pas celui de ses utilisateurs
+    similaires). Reconstruit la meme idee avec deux endpoints publics :
+    similar-users + listens (chacun deja utilisable pour n'importe quel
+    compte). Pas de resolution MusicBrainz/pochette ici - reste volontairement
+    brut/rapide, voir routers/artists.py pour les actions a la demande
+    (lire/aller a l'artiste) qui font le travail plus lourd au clic."""
+    similar_users = get_similar_users(username)[:SIMILAR_USERS_LIMIT]
+    if not similar_users:
+        return []
+
+    entries = []
+    for su in similar_users:
+        other = su.get("user_name")
+        if not other:
+            continue
+        for listen in get_user_recent_listens(other, count=per_user_count):
+            meta = listen.get("track_metadata") or {}
+            title = meta.get("track_name")
+            artist = meta.get("artist_name")
+            if not title or not artist:
+                continue
+            mapping = meta.get("mbid_mapping") or {}
+            cover_url = None
+            if mapping.get("caa_id") and mapping.get("caa_release_mbid"):
+                cover_url = f"https://coverartarchive.org/release/{mapping['caa_release_mbid']}/{mapping['caa_id']}-250.jpg"
+            entries.append(
+                {
+                    "title": title,
+                    "artist": artist,
+                    "album": meta.get("release_name"),
+                    "cover_url": cover_url,
+                    "listened_by": other,
+                    "listened_at": listen.get("listened_at"),
+                }
+            )
+
+    entries.sort(key=lambda e: e["listened_at"] or 0, reverse=True)
+    return entries[:limit]

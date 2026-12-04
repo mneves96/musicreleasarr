@@ -8,7 +8,7 @@ from sqlalchemy import ColumnElement, func, select
 from sqlalchemy.orm import Session, selectinload
 
 from ..db import SessionLocal, get_db
-from ..enrichment import get_or_create_artist, resolve_artist_by_name
+from ..enrichment import get_or_create_artist, resolve_artist_by_name, resolve_mbid_by_name
 from ..matching import best_match, normalize_text
 from ..models import ALL_RELEASE_TYPES, Artist, Release, ReleaseType
 from ..schemas import (
@@ -18,10 +18,11 @@ from ..schemas import (
     ArtistWithReleases,
     FollowArtistIn,
     SimilarArtistOut,
+    SimilarUserListenOut,
     TestConnectionResult,
     TopTrackOut,
 )
-from ..services import deezer, lastfm, musicbrainz, navidrome, ytmusic
+from ..services import deezer, lastfm, listenbrainz, musicbrainz, navidrome, ytmusic
 from .. import scheduler
 
 logger = logging.getLogger("dedieufy.artists")
@@ -274,6 +275,90 @@ def refresh_recommended_artists_listenbrainz(background_tasks: BackgroundTasks, 
         raise HTTPException(422, "Renseigne ton nom d'utilisateur ListenBrainz dans Réglages")
     background_tasks.add_task(scheduler.run_refresh_listenbrainz_recommendations)
     return TestConnectionResult(ok=True, message="Rafraîchissement des recommandations lancé")
+
+
+@router.get("/recommended-similar-users", response_model=ArtistPageOut)
+def recommended_artists_similar_users(
+    offset: int = Query(default=0, ge=0),
+    limit: int = Query(default=ARTISTS_DEFAULT_LIMIT, ge=1, le=ARTISTS_MAX_LIMIT),
+    q: str | None = Query(default=None),
+    sort: str = Query(default="name", pattern="^(name|albums|latest)$"),
+    db: Session = Depends(get_db),
+):
+    """3e source de recommandation (voir Artist.is_recommended_similar_users) :
+    meme principe que GET /recommended-listenbrainz ci-dessus, mais la graine
+    est l'ecoute d'AUTRES UTILISATEURS ListenBrainz au gout proche du notre,
+    pas la notre - voir scheduler.refresh_similar_users_recommendations.
+    Simple lecture DB : aucun appel reseau ici.
+
+    IMPORTANT : cette route doit rester declaree AVANT /{artist_id} plus bas,
+    meme raison que /recommended."""
+    artists, total = _paginated_artists(
+        db, (Artist.is_recommended_similar_users.is_(True)) & (Artist.is_followed.is_(False)), offset, limit, q, sort
+    )
+    return ArtistPageOut(results=artists, total=total, offset=offset, limit=limit)
+
+
+@router.post("/recommended-similar-users/refresh", response_model=TestConnectionResult)
+def refresh_recommended_artists_similar_users(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    """Rafraichissement manuel (bouton "Rafraichir" de l'onglet Recommandations
+    "utilisateurs similaires"), meme logique que le job nocturne."""
+    settings = scheduler.get_settings(db)
+    if not settings.listenbrainz_username:
+        raise HTTPException(422, "Renseigne ton nom d'utilisateur ListenBrainz dans Réglages")
+    background_tasks.add_task(scheduler.run_refresh_similar_users_recommendations)
+    return TestConnectionResult(ok=True, message="Rafraîchissement des recommandations lancé")
+
+
+@router.get("/similar-users-feed", response_model=list[SimilarUserListenOut])
+def similar_users_feed(db: Session = Depends(get_db)):
+    """Equivalent fait-maison du "Network Feed" de listenbrainz.org (page
+    "What are similar users listening to?") : liste brute des dernieres
+    ecoutes des utilisateurs au gout proche du notre, PAS agregee par artiste
+    (voir GET /recommended-similar-users pour la version agregee) - voir
+    listenbrainz.get_similar_users_feed. Reste volontairement leger (pas de
+    resolution MusicBrainz/YouTube ici) : "lire" et "aller a l'artiste" sont
+    des actions a la demande, voir resolve_track_play/resolve_artist_preview
+    ci-dessous."""
+    settings = scheduler.get_settings(db)
+    if not settings.listenbrainz_username:
+        raise HTTPException(422, "Renseigne ton nom d'utilisateur ListenBrainz dans Réglages")
+    return listenbrainz.get_similar_users_feed(settings.listenbrainz_username)
+
+
+class ResolveTrackPlayIn(BaseModel):
+    artist: str
+    title: str
+
+
+@router.post("/resolve-track-play")
+def resolve_track_play(payload: ResolveTrackPlayIn):
+    """Resout une piste du feed "utilisateurs similaires" en video YouTube
+    Music jouable, A LA DEMANDE (au clic sur "lire" d'une seule ligne) -
+    jamais eagerement pour tout le feed, qui pourrait compter des dizaines de
+    pistes/artistes differents. Reutilise _safe_song_match (deja utilise par
+    top_tracks ci-dessus)."""
+    match = _safe_song_match(payload.artist, payload.title)
+    return {"video_id": match.get("video_id") if match else None}
+
+
+class ResolveArtistPreviewIn(BaseModel):
+    artist_name: str
+
+
+@router.post("/resolve-artist-preview", response_model=ArtistOut)
+def resolve_artist_preview(payload: ResolveArtistPreviewIn, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+    """Equivalent de POST /preview mais a partir d'un simple NOM d'artiste
+    (pas d'un mbid deja connu) - utilise par le feed "utilisateurs similaires"
+    au clic sur une piste pour aller a sa fiche artiste, meme si cet artiste
+    n'a jamais ete vu dans l'app. A LA DEMANDE uniquement (une resolution
+    MusicBrainz par clic, jamais eagerement pour tout le feed)."""
+    mbid = resolve_mbid_by_name(payload.artist_name, threshold=scheduler.FAVORITE_MATCH_THRESHOLD)
+    if mbid is None:
+        raise HTTPException(404, "Artiste introuvable sur MusicBrainz")
+    artist = _get_or_create_artist(db, mbid)
+    background_tasks.add_task(_scan_in_background, artist.id)
+    return artist
 
 
 def _enrich_track_album(releases: list[Release], lastfm_album: dict) -> tuple[str | None, str | None, date | None, int | None]:

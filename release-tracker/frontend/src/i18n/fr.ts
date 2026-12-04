@@ -374,6 +374,8 @@ export const fr: Record<TranslationKey, TranslationValue> = {
   'artists.tabFollowed': 'Suivis',
   'artists.tabRecommendedLastfm': 'Recommandations Last.fm',
   'artists.tabRecommendedListenbrainz': 'Recommandations ListenBrainz',
+  'artists.tabRecommendedSimilarUsers': 'Utilisateurs similaires',
+  'artists.tabSimilarUsersFeed': 'Écoutes d\'utilisateurs similaires',
   'artists.followedHeading': 'Artistes suivis',
   'artists.importing': 'Import en cours...',
   'artists.importFavorites': 'Importer mes favoris Navidrome',
@@ -550,4 +552,10 @@ export const fr: Record<TranslationKey, TranslationValue> = {
   'wrap.story.close': 'Fermer',
   'wrap.story.previous': 'Précédent',
   'wrap.story.next': 'Suivant',
+
+  'similarUsersFeed.subtitle': "Écoutes récentes d'utilisateurs ListenBrainz au goût proche du tien.",
+  'similarUsersFeed.empty': 'Aucune écoute récente trouvée.',
+  'similarUsersFeed.listenedBy': (vars) => `Écouté par ${vars.user} · ${vars.date}`,
+  'similarUsersFeed.trackNotFound': "Impossible de trouver ce morceau pour le lire.",
+  'similarUsersFeed.artistNotFound': "Impossible de trouver cet artiste.",
 }

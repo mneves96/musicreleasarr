@@ -48,6 +48,8 @@ export interface Artist {
   recommended_because: { id: number | null; name: string }[]
   is_recommended_lb: boolean
   recommended_because_lb: { id: number | null; name: string }[]
+  is_recommended_similar_users: boolean
+  recommended_because_similar_users: { id: number | null; name: string }[]
   notify_enabled: boolean
   auto_download: boolean
   followed_release_types: ReleaseType[]
@@ -119,6 +121,15 @@ export interface SimilarArtist {
   musicbrainz_id: string
   country: string | null
   area_name: string | null
+}
+
+export interface SimilarUserListen {
+  title: string
+  artist: string
+  album: string | null
+  cover_url: string | null
+  listened_by: string
+  listened_at: number | null
 }
 
 export type TaggingStatus = 'needs_review' | 'done' | 'error'
@@ -513,6 +524,23 @@ export const api = {
   },
   refreshRecommendedArtistsListenbrainz: () =>
     request<TestConnectionResult>('/artists/recommended-listenbrainz/refresh', { method: 'POST' }),
+
+  getRecommendedArtistsSimilarUsers: (params: { offset?: number; limit?: number; q?: string; sort?: ArtistSortBy } = {}) => {
+    const qs = new URLSearchParams()
+    qs.set('offset', String(params.offset ?? 0))
+    qs.set('limit', String(params.limit ?? 30))
+    if (params.q) qs.set('q', params.q)
+    if (params.sort) qs.set('sort', params.sort)
+    return request<ArtistPage>(`/artists/recommended-similar-users?${qs.toString()}`)
+  },
+  refreshRecommendedArtistsSimilarUsers: () =>
+    request<TestConnectionResult>('/artists/recommended-similar-users/refresh', { method: 'POST' }),
+
+  getSimilarUsersFeed: () => request<SimilarUserListen[]>('/artists/similar-users-feed'),
+  resolveTrackPlay: (artist: string, title: string) =>
+    request<{ video_id: string | null }>('/artists/resolve-track-play', { method: 'POST', body: JSON.stringify({ artist, title }) }),
+  resolveArtistPreview: (artistName: string) =>
+    request<Artist>('/artists/resolve-artist-preview', { method: 'POST', body: JSON.stringify({ artist_name: artistName }) }),
 
   followArtist: (payload: {
     musicbrainz_id: string

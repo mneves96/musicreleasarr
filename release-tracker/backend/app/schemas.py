@@ -85,13 +85,15 @@ class ArtistOut(BaseModel):
     recommended_because: list[RecommendedSource] = []
     is_recommended_lb: bool = False
     recommended_because_lb: list[RecommendedSource] = []
+    is_recommended_similar_users: bool = False
+    recommended_because_similar_users: list[RecommendedSource] = []
     notify_enabled: bool
     auto_download: bool
     followed_release_types: list[str]
 
     # La colonne DB est nullable (None pour un artiste normal, non recommande) -
     # normalise en liste vide pour eviter un `null` cote frontend.
-    @field_validator("recommended_because", "recommended_because_lb", mode="before")
+    @field_validator("recommended_because", "recommended_because_lb", "recommended_because_similar_users", mode="before")
     @classmethod
     def _default_recommended_because(cls, v):
         return v or []
@@ -151,6 +153,15 @@ class SimilarArtistOut(BaseModel):
     musicbrainz_id: str
     country: str | None = None
     area_name: str | None = None
+
+
+class SimilarUserListenOut(BaseModel):
+    title: str
+    artist: str
+    album: str | None = None
+    cover_url: str | None = None
+    listened_by: str
+    listened_at: int | None = None
 
 
 class TrackChoice(BaseModel):

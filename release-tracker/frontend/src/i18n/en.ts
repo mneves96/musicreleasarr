@@ -373,6 +373,8 @@ export const en = {
   'artists.tabFollowed': 'Followed',
   'artists.tabRecommendedLastfm': 'Last.fm Recommendations',
   'artists.tabRecommendedListenbrainz': 'ListenBrainz Recommendations',
+  'artists.tabRecommendedSimilarUsers': 'Similar Users',
+  'artists.tabSimilarUsersFeed': 'Similar Users Feed',
   'artists.followedHeading': 'Followed artists',
   'artists.importing': 'Import in progress...',
   'artists.importFavorites': 'Import my Navidrome favorites',
@@ -549,6 +551,12 @@ export const en = {
   'wrap.story.close': 'Close',
   'wrap.story.previous': 'Previous',
   'wrap.story.next': 'Next',
+
+  'similarUsersFeed.subtitle': "Recent listens from ListenBrainz users with a similar taste to yours.",
+  'similarUsersFeed.empty': 'No recent listen found.',
+  'similarUsersFeed.listenedBy': (vars) => `Listened by ${vars.user} · ${vars.date}`,
+  'similarUsersFeed.trackNotFound': "Couldn't find this track to play it.",
+  'similarUsersFeed.artistNotFound': "Couldn't find this artist.",
 } satisfies Record<string, TranslationValue>
 
 export type TranslationKey = keyof typeof en

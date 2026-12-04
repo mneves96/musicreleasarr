@@ -94,6 +94,13 @@ class Artist(Base):
     # l'autre.
     is_recommended_lb: Mapped[bool] = mapped_column(Boolean, default=False)
     recommended_because_lb: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
+    # 3e source : artistes les plus ecoutes par les utilisateurs ListenBrainz
+    # au gout proche du notre (voir scheduler.refresh_similar_users_recommendations)
+    # - a la difference de is_recommended_lb, la graine est l'ecoute d'AUTRES
+    # PERSONNES qui nous ressemblent, pas la notre. Memes invariants que les
+    # deux colonnes ci-dessus (colonnes separees, jamais True avec is_followed).
+    is_recommended_similar_users: Mapped[bool] = mapped_column(Boolean, default=False)
+    recommended_because_similar_users: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
     # False par defaut : un artiste juste previsualise (pas encore suivi) ne doit
     # pas apparaitre avec les notifications deja activees. Suivre un artiste passe
     # explicitement par cette valeur (voir routers/artists.py:follow_artist).

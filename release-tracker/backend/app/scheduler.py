@@ -30,6 +30,7 @@ RECHECK_JOB_ID = "recheck_queued_downloads"
 TAGGING_SCAN_JOB_ID = "scan_tagging_backlog"
 LASTFM_RECOMMENDATIONS_JOB_ID = "refresh_lastfm_recommendations"
 LISTENBRAINZ_RECOMMENDATIONS_JOB_ID = "refresh_listenbrainz_recommendations"
+SIMILAR_USERS_RECOMMENDATIONS_JOB_ID = "refresh_similar_users_recommendations"
 
 
 def get_settings(db: Session) -> Settings:
@@ -404,6 +405,76 @@ def refresh_listenbrainz_recommendations(db: Session) -> None:
     db.commit()
 
 
+def refresh_similar_users_recommendations(db: Session) -> None:
+    """3e source de recommandation (voir POST
+    /api/artists/recommended-similar-users/refresh) : meme mecanique que
+    refresh_listenbrainz_recommendations ci-dessus, mais la graine est
+    l'ecoute d'AUTRES PERSONNES au gout proche du notre (ListenBrainz
+    "utilisateurs similaires"), pas la notre - voir
+    listenbrainz.get_recommendations_from_similar_users. Leur source
+    (/stats/user/.../artists) ne fournit pas toujours un mbid (contrairement
+    a la Labs API utilisee pour recommended_lb) : meme repli nom->mbid que
+    refresh_lastfm_recommendations, borne par
+    MAX_RECOMMENDATION_MBID_RESOLUTIONS pour proteger le throttle
+    MusicBrainz (1 req/s)."""
+    settings = get_settings(db)
+    if not settings.listenbrainz_username:
+        logger.info("ListenBrainz non configure, rafraichissement des recommandations (utilisateurs similaires) ignore")
+        return
+
+    try:
+        raw = listenbrainz.get_recommendations_from_similar_users(settings.listenbrainz_username)
+    except Exception:
+        logger.exception("Echec de la recuperation des recommandations (utilisateurs similaires)")
+        return
+
+    stale = db.query(Artist).filter(Artist.is_recommended_similar_users.is_(True), Artist.is_followed.is_(False)).all()
+    for artist in stale:
+        if artist.is_recommended or artist.is_recommended_lb:
+            artist.is_recommended_similar_users = False
+            artist.recommended_because_similar_users = None
+        else:
+            db.delete(artist)
+    db.commit()
+
+    followed_ids = {a.musicbrainz_id for a in db.query(Artist.musicbrainz_id).filter(Artist.is_followed.is_(True))}
+    resolutions_used = 0
+
+    for item in raw:
+        name = item.get("name")
+        if not name:
+            continue
+
+        mbid = item.get("mbid")
+        if not mbid:
+            if resolutions_used >= MAX_RECOMMENDATION_MBID_RESOLUTIONS:
+                continue
+            resolutions_used += 1
+            mbid = resolve_mbid_by_name(name, threshold=FAVORITE_MATCH_THRESHOLD)
+            if mbid is None:
+                continue
+
+        if mbid in followed_ids:
+            continue
+
+        try:
+            artist = get_or_create_artist(db, mbid, settings.lastfm_api_key)
+        except Exception:
+            logger.warning("Impossible de creer l'artiste recommande (utilisateurs similaires) '%s'", name)
+            continue
+
+        if artist.is_followed:
+            continue
+
+        artist.is_recommended_similar_users = True
+        # Meme schema que recommended_because/recommended_because_lb
+        # (RecommendedSource : id absent, name seul) - la "source" est ici un
+        # pseudo ListenBrainz, pas un Artist de l'app, jamais d'id a donner.
+        artist.recommended_because_similar_users = [{"name": s["user_name"]} for s in item["sources"][:3]]
+
+    db.commit()
+
+
 def _backfill_youtube_links(db: Session, artist: Artist) -> None:
     """Repare les releases deja telechargees (ou en cours/en echec) auxquelles il
     manque le lien YouTube Music - un ancien mecanisme de repli piste par piste
@@ -522,6 +593,11 @@ def run_refresh_listenbrainz_recommendations() -> None:
         refresh_listenbrainz_recommendations(db)
 
 
+def run_refresh_similar_users_recommendations() -> None:
+    with SessionLocal() as db:
+        refresh_similar_users_recommendations(db)
+
+
 def reschedule() -> None:
     with SessionLocal() as db:
         settings = get_settings(db)
@@ -549,6 +625,17 @@ def reschedule() -> None:
         run_refresh_listenbrainz_recommendations,
         trigger=CronTrigger.from_crontab(listenbrainz_cron),
         id=LISTENBRAINZ_RECOMMENDATIONS_JOB_ID,
+        replace_existing=True,
+        max_instances=1,
+        misfire_grace_time=3600,
+    )
+    # Reutilise le meme cron que les recommandations ListenBrainz ci-dessus
+    # (meme source de donnees au sens large) plutot que d'ajouter un nouveau
+    # champ de reglages juste pour ca.
+    _scheduler.add_job(
+        run_refresh_similar_users_recommendations,
+        trigger=CronTrigger.from_crontab(listenbrainz_cron),
+        id=SIMILAR_USERS_RECOMMENDATIONS_JOB_ID,
         replace_existing=True,
         max_instances=1,
         misfire_grace_time=3600,
