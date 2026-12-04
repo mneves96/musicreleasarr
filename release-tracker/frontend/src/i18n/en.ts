@@ -545,6 +545,7 @@ export const en = {
   'wrap.story.topArtistsTitle': 'Your artists of the moment',
   'wrap.story.topTracksTitle': 'Your most played tracks',
   'wrap.story.topAlbumTitle': 'Your album of the moment',
+  'wrap.story.topAlbumsListTitle': 'Your most played albums',
   'wrap.story.outroTitle': "That's a wrap!",
   'wrap.story.outroSub': (vars) => `${vars.count} different artists discovered or rediscovered`,
   'wrap.story.playlistReady': 'Your playlist is ready on Navidrome',

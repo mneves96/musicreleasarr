@@ -30,12 +30,18 @@ type Slide =
   | { kind: 'topArtists'; items: WrapTopArtist[]; durationMs: number; songId: string | null }
   | { kind: 'topTracks'; items: WrapTopTrack[]; durationMs: number; songId: string | null }
   | { kind: 'topAlbum'; item: WrapTopAlbum; durationMs: number; songId: string | null }
+  | { kind: 'topAlbumsList'; items: WrapTopAlbum[]; durationMs: number; songId: string | null }
   | { kind: 'outro'; distinctArtists: number; hasPlaylist: boolean; durationMs: number; songId: string | null }
 
 function buildSlides(wrap: Wrap, periodLabel: string): Slide[] {
   const stats = wrap.stats_json
   if (!stats) return []
+  // Musique de fond : la piste la plus ecoutee de l'annee/du mois partout
+  // SAUF sur les 3 dernieres slides "album du moment" (spotlight, top
+  // albums, outro), qui utilisent plutot la piste la plus ecoutee de CET
+  // album precisement (voir wrap_stats.py:top_track, resolue cote backend).
   const themeSongId = stats.top_tracks[0]?.song_id ?? null
+  const albumSongId = stats.top_albums[0]?.song_id ?? themeSongId
   const slides: Slide[] = [
     { kind: 'intro', periodLabel, durationMs: STAT_MS, songId: themeSongId },
     { kind: 'totalPlays', value: stats.total_plays, durationMs: STAT_MS, songId: themeSongId },
@@ -53,17 +59,18 @@ function buildSlides(wrap: Wrap, periodLabel: string): Slide[] {
   if (stats.top_tracks.length > 0) {
     slides.push({
       kind: 'topTracks',
-      items: stats.top_tracks.slice(0, 3),
+      items: stats.top_tracks.slice(0, 10),
       durationMs: LIST_MS,
-      songId: stats.top_tracks[0]?.song_id ?? themeSongId,
+      songId: themeSongId,
     })
   }
   if (stats.top_albums.length > 0) {
+    slides.push({ kind: 'topAlbum', item: stats.top_albums[0], durationMs: SPOTLIGHT_MS, songId: albumSongId })
     slides.push({
-      kind: 'topAlbum',
-      item: stats.top_albums[0],
-      durationMs: SPOTLIGHT_MS,
-      songId: stats.top_albums[0].song_id ?? themeSongId,
+      kind: 'topAlbumsList',
+      items: stats.top_albums.slice(0, 5),
+      durationMs: LIST_MS,
+      songId: albumSongId,
     })
   }
   slides.push({
@@ -71,7 +78,7 @@ function buildSlides(wrap: Wrap, periodLabel: string): Slide[] {
     distinctArtists: stats.distinct_artists,
     hasPlaylist: !!wrap.navidrome_playlist_id,
     durationMs: STAT_MS,
-    songId: themeSongId,
+    songId: albumSongId,
   })
   return slides
 }
@@ -209,7 +216,7 @@ function SlideContent({
       )
     case 'topTracks':
       return (
-        <div className="w-full max-w-xs">
+        <div className="w-full max-w-xs max-h-full overflow-y-auto">
           <p className="text-lg font-semibold mb-6 animate-wrap-fade-in-up">{t('wrap.story.topTracksTitle')}</p>
           <div className="flex flex-col gap-4">
             {slide.items.map((tr, i) => (
@@ -218,8 +225,8 @@ function SlideContent({
                 rank={i + 1}
                 image={tr.image_url}
                 title={tr.track}
-                subtitle={tr.artist}
-                delayMs={120 + i * 140}
+                subtitle={`${tr.artist} · ${formatNumber(tr.plays, localeTag)} ${t('wrap.story.playsSuffix')}`}
+                delayMs={120 + i * 90}
               />
             ))}
           </div>
@@ -237,6 +244,24 @@ function SlideContent({
             {slide.item.artist}
           </p>
         </>
+      )
+    case 'topAlbumsList':
+      return (
+        <div className="w-full max-w-xs">
+          <p className="text-lg font-semibold mb-6 animate-wrap-fade-in-up">{t('wrap.story.topAlbumsListTitle')}</p>
+          <div className="flex flex-col gap-4">
+            {slide.items.map((al, i) => (
+              <RankedRow
+                key={`${al.artist}-${al.album}`}
+                rank={i + 1}
+                image={al.image_url}
+                title={al.album}
+                subtitle={`${al.artist} · ${formatNumber(al.plays, localeTag)} ${t('wrap.story.playsSuffix')}`}
+                delayMs={120 + i * 140}
+              />
+            ))}
+          </div>
+        </div>
       )
     case 'outro':
       return (

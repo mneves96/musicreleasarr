@@ -46,7 +46,7 @@ def ping(base_url: str, username: str, password: str) -> tuple[bool, str]:
         return False, f"Impossible de joindre Navidrome : {exc}"
 
 
-def _find_matching_album(
+def find_matching_album(
     base_url: str, username: str, password: str, artist_name: str, album_title: str
 ) -> dict | None:
     resp = httpx.get(
@@ -73,13 +73,13 @@ def _find_matching_album(
 
 
 def album_exists(base_url: str, username: str, password: str, artist_name: str, album_title: str) -> bool:
-    return _find_matching_album(base_url, username, password, artist_name, album_title) is not None
+    return find_matching_album(base_url, username, password, artist_name, album_title) is not None
 
 
 def find_matching_song(
     base_url: str, username: str, password: str, artist_name: str, track_title: str
 ) -> dict | None:
-    """Meme principe que _find_matching_album mais pour une piste - utilise
+    """Meme principe que find_matching_album mais pour une piste - utilise
     pour reconstituer une playlist Navidrome a partir de titres scrobbles
     (voir services/wrap_stats.py)."""
     resp = httpx.get(
@@ -106,7 +106,7 @@ def find_matching_song(
 
 
 def find_matching_artist(base_url: str, username: str, password: str, artist_name: str) -> dict | None:
-    """Meme principe que _find_matching_album mais pour un artiste - utilise
+    """Meme principe que find_matching_album mais pour un artiste - utilise
     pour recuperer sa pochette (champ coverArt, deja alimentee par Navidrome
     - mosaique d'albums ou image resolue par ses propres moyens) plutot que
     de dependre de l'API Last.fm (voir routers/wrap.py:_enrich_media)."""
@@ -217,7 +217,7 @@ def get_owned_track_titles(
     correspondant, pour comparer piste par piste (pas juste au niveau album).
     None si aucun album correspondant n'a ete trouve (a distinguer d'une liste
     vide, qui signifierait un album trouve mais sans pistes indexees)."""
-    album = _find_matching_album(base_url, username, password, artist_name, album_title)
+    album = find_matching_album(base_url, username, password, artist_name, album_title)
     if album is None:
         return None
 

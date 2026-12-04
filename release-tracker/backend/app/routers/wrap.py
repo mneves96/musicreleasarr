@@ -19,7 +19,7 @@ from ..db import DATA_DIR, SessionLocal, get_db
 from ..models import Wrap, WrapStatus
 from ..schemas import WrapCreateIn, WrapOut
 from ..scheduler import get_settings
-from ..services import navidrome, wrap_audio, wrap_cover, wrap_stats
+from ..services import deezer, navidrome, wrap_audio, wrap_cover, wrap_stats
 
 logger = logging.getLogger("dedieufy.wrap")
 
@@ -55,6 +55,30 @@ def _cover_art_url(cover_art_id: str | None) -> str | None:
     return f"/api/navidrome/cover-art/{cover_art_id}"
 
 
+def _deezer_artist_image(name: str) -> str | None:
+    """Repli quand l'artiste n'est pas (encore) dans la bibliotheque
+    Navidrome possedee - Deezer est public, sans cle, mais moins fiable
+    qu'une vraie pochette locale (faux-positifs possibles sur un nom
+    courant) : utilise seulement en dernier recours."""
+    try:
+        match = deezer.search_artist(name)
+        return (match or {}).get("picture_xl")
+    except Exception:
+        return None
+
+
+def _deezer_album_image(artist_name: str, album_title: str) -> str | None:
+    try:
+        artist_match = deezer.search_artist(artist_name)
+        if not artist_match:
+            return None
+        albums = deezer.get_artist_albums(artist_match["id"])
+        album_match = deezer.find_matching_album(albums, album_title)
+        return (album_match or {}).get("cover_xl")
+    except Exception:
+        return None
+
+
 def _enrich_media(settings, stats: dict) -> dict[tuple[str, str], dict | None]:
     """Enrichit stats["top_artists"/"top_tracks"/"top_albums"] EN PLACE avec
     image_url et song_id - best-effort, champs a None si rien ne matche (le
@@ -62,11 +86,12 @@ def _enrich_media(settings, stats: dict) -> dict[tuple[str, str], dict | None]:
     le cache de matching utilise, reutilise ensuite par _build_playlist pour
     ne pas rechercher deux fois les memes pistes.
 
-    Images resolues via la pochette Navidrome (coverArt) des morceaux/
-    artistes matches, PAS via l'API Last.fm (artist.getinfo/track.getinfo/
-    album.getinfo) - en plus d'etre sujette aux memes blocages que
-    user.getrecenttracks (voir wrap_stats.py), c'est une source moins fiable
-    que la bibliotheque realmente possedee par l'utilisateur."""
+    Images resolues en priorite via la pochette Navidrome (coverArt) des
+    morceaux/albums/artistes matches - la bibliotheque reellement possedee
+    par l'utilisateur, plus fiable qu'une source externe. Mais un artiste/
+    album ecoute (ListenBrainz/Last.fm) n'est pas forcement possede/indexe
+    dans Navidrome : repli sur Deezer (public, sans cle) quand Navidrome ne
+    trouve rien, plutot que de laisser le slide sans aucune image."""
     song_cache: dict[tuple[str, str], dict | None] = {}
 
     for artist in stats["top_artists"]:
@@ -79,23 +104,38 @@ def _enrich_media(settings, stats: dict) -> dict[tuple[str, str], dict | None]:
                 artist["image_url"] = _cover_art_url((found or {}).get("coverArt"))
             except Exception:
                 pass
+        if not artist["image_url"]:
+            artist["image_url"] = _deezer_artist_image(artist["name"])
 
     for track in stats["top_tracks"]:
         song = _resolve_song(settings, song_cache, track["artist"], track["track"])
         track["song_id"] = song.get("id") if song else None
         track["image_url"] = _cover_art_url((song or {}).get("coverArt"))
+        if not track["image_url"]:
+            # Pas d'album connu pour un top titre (voir wrap_stats.py) - repli
+            # sur la photo de l'artiste plutot qu'une recherche d'album a l'aveugle.
+            track["image_url"] = _deezer_artist_image(track["artist"])
 
     for album in stats["top_albums"]:
-        # Pas de piste "representative" dediee par album cote wrap_stats -
-        # repli sur un top titre du meme artiste deja resolu ci-dessus, dont
-        # la pochette sert aussi pour l'album (meme source Navidrome).
-        same_artist_track = next((t for t in stats["top_tracks"] if t["artist"] == album["artist"] and t["song_id"]), None)
-        if same_artist_track:
-            album["song_id"] = same_artist_track["song_id"]
-            album["image_url"] = same_artist_track["image_url"]
-        else:
-            album["song_id"] = None
-            album["image_url"] = None
+        # "top_track" (voir wrap_stats.py) = piste la plus jouee de CET album
+        # precisement, pas juste une piste quelconque du meme artiste - sert
+        # aussi de musique de fond pour les slides "album du moment".
+        song = _resolve_song(settings, song_cache, album["artist"], album["top_track"]) if album.get("top_track") else None
+        album["song_id"] = song.get("id") if song else None
+        album["image_url"] = _cover_art_url((song or {}).get("coverArt"))
+
+        if not album["image_url"] and _navidrome_ready(settings):
+            try:
+                found = navidrome.find_matching_album(
+                    settings.navidrome_url, settings.navidrome_username, settings.navidrome_password,
+                    album["artist"], album["album"],
+                )
+                album["image_url"] = _cover_art_url((found or {}).get("coverArt"))
+            except Exception:
+                pass
+
+        if not album["image_url"]:
+            album["image_url"] = _deezer_album_image(album["artist"], album["album"])
 
     return song_cache
 

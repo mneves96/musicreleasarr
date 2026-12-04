@@ -23,7 +23,7 @@ from . import lastfm, listenbrainz
 # piste (systematique avec Last.fm, occasionnel avec ListenBrainz selon ce
 # que le scrobbler a soumis) - cf. duree moyenne d'une piste commercialisee.
 FALLBACK_TRACK_MINUTES = 3.5
-TOP_N = 5
+TOP_N = 10
 PLAYLIST_SIZE = 30
 
 
@@ -103,10 +103,23 @@ def collect_period_stats(settings: Settings, start: date, end: date) -> dict | N
     artist_counts = Counter(p["artist"] for p in plays)
     track_counts = Counter((p["artist"], p["track"]) for p in plays)
     album_counts = Counter((p["artist"], p["album"]) for p in plays if p["album"])
+    # Piste la plus jouee PAR album (pas juste par artiste) - permet de savoir
+    # quelle piste precise utiliser comme musique de fond pour le slide "album
+    # du moment" (voir routers/wrap.py:_enrich_media), plutot que de deviner
+    # via une piste quelconque du meme artiste.
+    track_album_counts = Counter((p["artist"], p["track"], p["album"]) for p in plays if p["album"])
 
     total_ms = sum(p["duration_ms"] for p in plays if p["duration_ms"])
     missing_duration_count = sum(1 for p in plays if not p["duration_ms"])
     total_ms += missing_duration_count * FALLBACK_TRACK_MINUTES * 60_000
+
+    top_albums = []
+    for (artist, album), count in album_counts.most_common(TOP_N):
+        candidates = [
+            (track, c) for (a, track, al), c in track_album_counts.items() if a == artist and al == album
+        ]
+        top_track = max(candidates, key=lambda x: x[1])[0] if candidates else None
+        top_albums.append({"artist": artist, "album": album, "plays": count, "top_track": top_track})
 
     return {
         "total_plays": len(plays),
@@ -117,10 +130,7 @@ def collect_period_stats(settings: Settings, start: date, end: date) -> dict | N
             {"artist": artist, "track": track, "plays": count}
             for (artist, track), count in track_counts.most_common(TOP_N)
         ],
-        "top_albums": [
-            {"artist": artist, "album": album, "plays": count}
-            for (artist, album), count in album_counts.most_common(TOP_N)
-        ],
+        "top_albums": top_albums,
         "playlist_candidates": [
             {"artist": artist, "track": track} for (artist, track), _ in track_counts.most_common(PLAYLIST_SIZE)
         ],

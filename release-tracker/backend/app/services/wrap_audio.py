@@ -7,7 +7,7 @@ telecharger la piste entiere avant de la couper."""
 
 import subprocess
 
-PREVIEW_DURATION_S = 25
+PREVIEW_DURATION_S = 60
 
 
 def pick_start_offset(duration_s: float | None) -> int:

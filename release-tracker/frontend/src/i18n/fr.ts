@@ -546,6 +546,7 @@ export const fr: Record<TranslationKey, TranslationValue> = {
   'wrap.story.topArtistsTitle': 'Tes artistes du moment',
   'wrap.story.topTracksTitle': 'Tes morceaux les plus écoutés',
   'wrap.story.topAlbumTitle': 'Ton album du moment',
+  'wrap.story.topAlbumsListTitle': 'Tes albums les plus écoutés',
   'wrap.story.outroTitle': "C'est un wrap !",
   'wrap.story.outroSub': (vars) => `${vars.count} artistes différents découverts ou redécouverts`,
   'wrap.story.playlistReady': 'Ta playlist est prête sur Navidrome',
