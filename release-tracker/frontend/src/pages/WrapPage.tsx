@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { api, type Wrap, type WrapPeriodType, type WrapStatus } from '../api'
+import { api, type NavidromeUserMapping, type Wrap, type WrapPeriodType, type WrapStatus } from '../api'
 import { LoadingBlock } from '../components/Spinner'
 import PlayGlyph from '../components/PlayGlyph'
 import WrapStoryPlayer from '../components/WrapStoryPlayer'
@@ -24,6 +24,8 @@ export default function WrapPage() {
   const { t, language } = useLanguage()
   const [wraps, setWraps] = useState<Wrap[] | null>(null)
   const [periodType, setPeriodType] = useState<WrapPeriodType>('year')
+  const [navidromeUsers, setNavidromeUsers] = useState<NavidromeUserMapping[]>([])
+  const [navidromeUsername, setNavidromeUsername] = useState('')
   const [generating, setGenerating] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [playing, setPlaying] = useState<Wrap | null>(null)
@@ -34,6 +36,13 @@ export default function WrapPage() {
   useEffect(() => {
     refresh()
   }, [refresh])
+
+  // Liste des mappings utilisateur Navidrome <-> ListenBrainz (voir
+  // Reglages > Utilisateurs Navidrome) pour le selecteur "pour qui" - echec
+  // silencieux acceptable ici, le selecteur reste alors vide/par defaut.
+  useEffect(() => {
+    api.getNavidromeUsers().then(setNavidromeUsers).catch(() => {})
+  }, [])
 
   // Sonde seulement tant qu'au moins un wrap est en cours de generation -
   // meme patron que LyricsPage.tsx (job.running), pas un minuteur fixe.
@@ -55,7 +64,7 @@ export default function WrapPage() {
     setGenerating(true)
     setError(null)
     try {
-      await api.wrap.create(periodType)
+      await api.wrap.create(periodType, navidromeUsername || null)
       await refresh()
     } catch (err) {
       setError(err instanceof Error ? err.message : t('wrap.createFailed'))
@@ -97,6 +106,23 @@ export default function WrapPage() {
             <option value="month">{t('wrap.periodMonth')}</option>
           </select>
         </label>
+        {navidromeUsers.length > 0 && (
+          <label className="flex flex-col gap-1 text-xs text-app-text-muted">
+            {t('wrap.navidromeUserLabel')}
+            <select
+              value={navidromeUsername}
+              onChange={(e) => setNavidromeUsername(e.target.value)}
+              className="bg-app-bg border border-app-border-strong rounded-md px-3 py-2 text-sm"
+            >
+              <option value="">{t('wrap.noUser')}</option>
+              {navidromeUsers.map((u) => (
+                <option key={u.navidrome_username} value={u.navidrome_username}>
+                  {u.navidrome_username}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         <button
           onClick={generate}
           disabled={generating}
@@ -115,7 +141,10 @@ export default function WrapPage() {
             <div key={wrap.id} className="flex items-center gap-3 bg-app-surface border border-app-border rounded-lg px-4 py-3">
               <span className={`w-2 h-2 rounded-full shrink-0 ${STATUS_DOT[wrap.status]}`} />
               <div className="min-w-0 flex-1">
-                <div className="text-sm font-medium">{periodLabel(wrap, language)}</div>
+                <div className="text-sm font-medium">
+                  {periodLabel(wrap, language)}
+                  {wrap.navidrome_username && <span className="text-app-text-faint"> · {wrap.navidrome_username}</span>}
+                </div>
                 <div className="text-xs text-app-text-faint truncate">
                   {wrap.status === 'generating' && t('wrap.statusGenerating')}
                   {wrap.status === 'error' && (wrap.error_message || t('wrap.statusError'))}

@@ -1,6 +1,6 @@
-import { useCallback, useRef, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
-import { api, type ArtistSortBy } from '../api'
+import { api, type ArtistSortBy, type NavidromeUserMapping } from '../api'
 import ArtistListView from '../components/ArtistListView'
 import { useLanguage } from '../context/LanguageContext'
 
@@ -22,7 +22,16 @@ export default function RecommendedArtistsListenbrainzPage() {
   const [configError, setConfigError] = useState<string | null>(null)
   const [refreshing, setRefreshing] = useState(false)
   const [refreshMessage, setRefreshMessage] = useState<string | null>(null)
+  const [navidromeUsers, setNavidromeUsers] = useState<NavidromeUserMapping[]>([])
+  const [navidromeUsername, setNavidromeUsername] = useState('')
   const pollRef = useRef<number | null>(null)
+
+  // Meme table de mapping que WrapPage.tsx (voir Reglages > Utilisateurs
+  // Navidrome) - choisir un utilisateur ici REMPLACE la liste de
+  // recommandations stockee (une seule a la fois, pas un jeu par personne).
+  useEffect(() => {
+    api.getNavidromeUsers().then(setNavidromeUsers).catch(() => {})
+  }, [])
 
   const fetchPage = useCallback(
     (params: { offset: number; limit: number; q: string; sort: ArtistSortBy }) =>
@@ -38,7 +47,7 @@ export default function RecommendedArtistsListenbrainzPage() {
     setRefreshing(true)
     setRefreshMessage(null)
     try {
-      const result = await api.refreshRecommendedArtistsListenbrainz()
+      const result = await api.refreshRecommendedArtistsListenbrainz(navidromeUsername || null)
       setRefreshMessage(result.message)
 
       let ticks = 0
@@ -76,13 +85,29 @@ export default function RecommendedArtistsListenbrainzPage() {
     <div>
       <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <h1 className="text-xl font-semibold">{t('artists.tabRecommendedListenbrainz')}{total !== null ? ` (${total})` : ''}</h1>
-        <button
-          onClick={refresh}
-          disabled={refreshing}
-          className="text-xs px-3 py-1.5 rounded-md bg-app-accent hover:bg-app-accent-hover disabled:opacity-50 whitespace-nowrap"
-        >
-          {refreshing ? t('recommendations.refreshing') : t('recommendations.refresh')}
-        </button>
+        <div className="flex items-center gap-2">
+          {navidromeUsers.length > 0 && (
+            <select
+              value={navidromeUsername}
+              onChange={(e) => setNavidromeUsername(e.target.value)}
+              className="bg-app-bg border border-app-border-strong rounded-md px-3 py-1.5 text-sm"
+            >
+              <option value="">{t('recommendations.noUser')}</option>
+              {navidromeUsers.map((u) => (
+                <option key={u.navidrome_username} value={u.navidrome_username}>
+                  {u.navidrome_username}
+                </option>
+              ))}
+            </select>
+          )}
+          <button
+            onClick={refresh}
+            disabled={refreshing}
+            className="text-xs px-3 py-1.5 rounded-md bg-app-accent hover:bg-app-accent-hover disabled:opacity-50 whitespace-nowrap"
+          >
+            {refreshing ? t('recommendations.refreshing') : t('recommendations.refresh')}
+          </button>
+        </div>
       </div>
       {refreshMessage && <p className="text-sm text-app-text-muted mb-4">{refreshMessage}</p>}
 

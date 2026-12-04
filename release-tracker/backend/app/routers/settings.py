@@ -6,7 +6,16 @@ from sqlalchemy.orm import Session
 
 from ..db import get_db
 from .. import scheduler
-from ..schemas import LastfmAuthFinishIn, LastfmAuthStartOut, SettingsOut, SettingsUpdateIn, TestConnectionResult
+from ..models import NavidromeUserMapping
+from ..schemas import (
+    LastfmAuthFinishIn,
+    LastfmAuthStartOut,
+    NavidromeUserMappingOut,
+    NavidromeUserMappingUpdateIn,
+    SettingsOut,
+    SettingsUpdateIn,
+    TestConnectionResult,
+)
 from ..services import lastfm, navidrome, notify
 
 router = APIRouter(prefix="/api/settings", tags=["settings"])
@@ -63,6 +72,48 @@ def test_navidrome(db: Session = Depends(get_db)):
 
     ok, message = navidrome.ping(settings.navidrome_url, settings.navidrome_username, settings.navidrome_password)
     return TestConnectionResult(ok=ok, message=message)
+
+
+@router.get("/navidrome-users", response_model=list[NavidromeUserMappingOut])
+def list_navidrome_users(db: Session = Depends(get_db)):
+    """Synchronise la table de mapping avec la vraie liste des utilisateurs
+    Navidrome (API native, admin requis - voir navidrome.get_users, le
+    Subsonic getUsers.view ne renvoie en realite que le compte connecte) et
+    la renvoie telle quelle. Une ligne NavidromeUserMapping est creee (sans
+    compte ListenBrainz associe) pour tout utilisateur Navidrome encore
+    inconnu - jamais supprimee meme si l'utilisateur disparait cote
+    Navidrome, pour ne pas perdre une association deja renseignee."""
+    settings = scheduler.get_settings(db)
+    if not (settings.navidrome_url and settings.navidrome_username and settings.navidrome_password):
+        raise HTTPException(422, "Identifiants Navidrome incomplets")
+
+    try:
+        users = navidrome.get_users(settings.navidrome_url, settings.navidrome_username, settings.navidrome_password)
+    except Exception as exc:
+        raise HTTPException(502, f"Impossible de récupérer les utilisateurs Navidrome : {exc}")
+
+    existing = {m.navidrome_username: m for m in db.query(NavidromeUserMapping).all()}
+    for user in users:
+        username = user.get("userName")
+        if username and username not in existing:
+            mapping = NavidromeUserMapping(navidrome_username=username)
+            db.add(mapping)
+            existing[username] = mapping
+    db.commit()
+
+    return db.query(NavidromeUserMapping).order_by(NavidromeUserMapping.navidrome_username).all()
+
+
+@router.put("/navidrome-users/{navidrome_username}", response_model=NavidromeUserMappingOut)
+def update_navidrome_user_mapping(navidrome_username: str, payload: NavidromeUserMappingUpdateIn, db: Session = Depends(get_db)):
+    mapping = db.query(NavidromeUserMapping).filter(NavidromeUserMapping.navidrome_username == navidrome_username).first()
+    if mapping is None:
+        mapping = NavidromeUserMapping(navidrome_username=navidrome_username)
+        db.add(mapping)
+    mapping.listenbrainz_username = payload.listenbrainz_username or None
+    db.commit()
+    db.refresh(mapping)
+    return mapping
 
 
 @router.post("/test-email", response_model=TestConnectionResult)

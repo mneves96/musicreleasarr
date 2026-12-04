@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react'
-import { api, type Settings, type TestConnectionResult } from '../api'
+import { api, type NavidromeUserMapping, type Settings, type TestConnectionResult } from '../api'
 import Spinner, { LoadingBlock } from '../components/Spinner'
 import { ACCENT_COLORS, useTheme, type AccentColor } from '../context/ThemeContext'
 import { useLanguage, type Language } from '../context/LanguageContext'
@@ -201,6 +201,85 @@ function ListenbrainzSection({ settings, setSettings }: { settings: Settings; se
         onChange={(v) => set('listenbrainz_recommendations_cron', v)}
       />
       <p className="text-xs text-app-text-faint">{t('settings.listenbrainz.nightlyRefreshHint')}</p>
+    </Section>
+  )
+}
+
+// Table de correspondance Navidrome <-> ListenBrainz (voir routers/
+// settings.py:list_navidrome_users) - etat propre (pas un champ de
+// `settings`), chargee/synchronisee a la demande puisqu'elle lit les
+// identifiants Navidrome DEJA enregistres en base (pas le brouillon local
+// de `settings` tant que "Enregistrer" n'a pas ete clique).
+function NavidromeUsersSection() {
+  const { t } = useLanguage()
+  const [mappings, setMappings] = useState<NavidromeUserMapping[] | null>(null)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  const [savingUser, setSavingUser] = useState<string | null>(null)
+
+  async function load() {
+    setLoading(true)
+    setError(null)
+    try {
+      setMappings(await api.getNavidromeUsers())
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('common.error'))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    load()
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- charge une seule fois au montage
+  }, [])
+
+  async function saveMapping(navidromeUsername: string, listenbrainzUsername: string) {
+    setSavingUser(navidromeUsername)
+    setError(null)
+    try {
+      const updated = await api.updateNavidromeUserMapping(navidromeUsername, listenbrainzUsername || null)
+      setMappings((list) => (list ? list.map((m) => (m.navidrome_username === navidromeUsername ? updated : m)) : list))
+    } catch (err) {
+      setError(err instanceof Error ? err.message : t('common.error'))
+    } finally {
+      setSavingUser(null)
+    }
+  }
+
+  return (
+    <Section title={t('settings.navidromeUsers.title')}>
+      <p className="text-xs text-app-text-faint">{t('settings.navidromeUsers.description')}</p>
+      <div className="flex items-center gap-3">
+        <button
+          onClick={load}
+          disabled={loading}
+          className="flex items-center gap-2 text-xs px-3 py-1.5 rounded-md bg-app-surface-hover hover:bg-app-border-strong disabled:opacity-50"
+        >
+          {loading && <Spinner className="w-3 h-3" />}
+          {t('settings.navidromeUsers.refresh')}
+        </button>
+        {error && <span className="text-xs text-red-400">{error}</span>}
+      </div>
+      {mappings && mappings.length === 0 && !loading && <p className="text-xs text-app-text-faint">{t('settings.navidromeUsers.empty')}</p>}
+      {mappings && mappings.length > 0 && (
+        <div className="flex flex-col gap-2">
+          {mappings.map((m) => (
+            <div key={m.navidrome_username} className="flex items-center gap-3">
+              <span className="text-sm w-32 shrink-0 truncate" title={m.navidrome_username}>
+                {m.navidrome_username}
+              </span>
+              <input
+                defaultValue={m.listenbrainz_username ?? ''}
+                onBlur={(e) => saveMapping(m.navidrome_username, e.target.value)}
+                placeholder={t('settings.navidromeUsers.listenbrainzPlaceholder')}
+                className="flex-1 bg-app-bg border border-app-border-strong rounded-md px-3 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-app-accent"
+              />
+              {savingUser === m.navidrome_username && <Spinner className="w-3 h-3 shrink-0" />}
+            </div>
+          ))}
+        </div>
+      )}
     </Section>
   )
 }
@@ -451,6 +530,8 @@ export default function SettingsPage() {
           <ResultLine result={results.navidrome ?? null} />
         </div>
       </Section>
+
+      <NavidromeUsersSection />
 
       <LastfmSection settings={settings} setSettings={setSettings} />
       <ListenbrainzSection settings={settings} setSettings={setSettings} />

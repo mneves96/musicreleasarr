@@ -122,6 +122,13 @@ export const fr: Record<TranslationKey, TranslationValue> = {
   'settings.navidrome.title': 'Navidrome (vérification de possession)',
   'settings.navidrome.urlLabel': 'URL de Navidrome',
 
+  'settings.navidromeUsers.title': 'Utilisateurs Navidrome',
+  'settings.navidromeUsers.description':
+    "Associe chaque compte Navidrome à son propre nom d'utilisateur ListenBrainz - utilisé pour générer un Wrap ou rafraîchir les recommandations pour une personne précise (voir les pages Wrap et Artistes).",
+  'settings.navidromeUsers.refresh': 'Rafraîchir les utilisateurs',
+  'settings.navidromeUsers.empty': 'Aucun utilisateur Navidrome trouvé - vérifie la connexion ci-dessus.',
+  'settings.navidromeUsers.listenbrainzPlaceholder': "Nom d'utilisateur ListenBrainz",
+
   'settings.email.title': 'Notifications par email',
   'settings.email.enable': 'Activer les notifications par email',
   'settings.email.smtpHost': 'Serveur SMTP',
@@ -386,6 +393,7 @@ export const fr: Record<TranslationKey, TranslationValue> = {
 
   'recommendations.refreshing': 'Rafraîchissement...',
   'recommendations.refresh': 'Rafraîchir',
+  'recommendations.noUser': 'Aucun / par défaut',
   'recommendations.emptyFilterMessage': 'Aucune recommandation ne correspond au filtre.',
   'recommendations.emptyMessage':
     'Aucune recommandation disponible pour le moment - réessaie après un rafraîchissement, ou attends le prochain rafraîchissement automatique planifié dans Réglages.',
@@ -526,6 +534,8 @@ export const fr: Record<TranslationKey, TranslationValue> = {
   'wrap.periodLabel': 'Période',
   'wrap.periodYear': 'Année passée',
   'wrap.periodMonth': 'Mois passé',
+  'wrap.navidromeUserLabel': 'Utilisateur Navidrome',
+  'wrap.noUser': 'Aucun / par défaut',
   'wrap.generate': 'Générer',
   'wrap.generating': 'Génération…',
   'wrap.noWraps': 'Aucun wrap généré pour le moment.',

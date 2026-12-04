@@ -74,15 +74,23 @@ def _normalize_lastfm(raw: list[dict]) -> list[dict]:
     return plays
 
 
-def collect_period_stats(settings: Settings, start: date, end: date) -> dict | None:
+def collect_period_stats(
+    settings: Settings, start: date, end: date, listenbrainz_username_override: str | None = None
+) -> dict | None:
     """None si aucun service de scrobbling n'est configure ou si la periode
     n'a aucune ecoute enregistree - a distinguer d'un dict avec des compteurs
     a zero (periode valide mais vide), que le job appelant doit traiter
-    comme un echec ("rien a montrer") plutot qu'un wrap vide."""
-    start_ts, end_ts = _to_ts(start), _to_ts(end)
+    comme un echec ("rien a montrer") plutot qu'un wrap vide.
 
-    if settings.listenbrainz_username:
-        plays = _normalize_listenbrainz(listenbrainz.get_listens(settings.listenbrainz_username, start_ts, end_ts))
+    listenbrainz_username_override : pour un Wrap genere "pour" un
+    utilisateur Navidrome precis (voir NavidromeUserMapping) - prioritaire
+    sur settings.listenbrainz_username (reglage global, partage par toute
+    l'installation)."""
+    start_ts, end_ts = _to_ts(start), _to_ts(end)
+    listenbrainz_username = listenbrainz_username_override or settings.listenbrainz_username
+
+    if listenbrainz_username:
+        plays = _normalize_listenbrainz(listenbrainz.get_listens(listenbrainz_username, start_ts, end_ts))
     elif settings.lastfm_username and settings.lastfm_api_key:
         # api_secret/session_key (connexion complete du compte dans les
         # Reglages, pas juste la cle API) permettent de signer la requete et

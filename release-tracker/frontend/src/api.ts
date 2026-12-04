@@ -358,8 +358,14 @@ export interface Wrap {
   status: WrapStatus
   error_message: string | null
   navidrome_playlist_id: string | null
+  navidrome_username: string | null
   stats_json: WrapStats | null
   created_at: string
+}
+
+export interface NavidromeUserMapping {
+  navidrome_username: string
+  listenbrainz_username: string | null
 }
 
 export function wrapPreviewAudioUrl(songId: string): string {
@@ -522,8 +528,11 @@ export const api = {
     if (params.sort) qs.set('sort', params.sort)
     return request<ArtistPage>(`/artists/recommended-listenbrainz?${qs.toString()}`)
   },
-  refreshRecommendedArtistsListenbrainz: () =>
-    request<TestConnectionResult>('/artists/recommended-listenbrainz/refresh', { method: 'POST' }),
+  refreshRecommendedArtistsListenbrainz: (navidromeUsername?: string | null) =>
+    request<TestConnectionResult>('/artists/recommended-listenbrainz/refresh', {
+      method: 'POST',
+      body: JSON.stringify({ navidrome_username: navidromeUsername || null }),
+    }),
 
   getRecommendedArtistsSimilarUsers: (params: { offset?: number; limit?: number; q?: string; sort?: ArtistSortBy } = {}) => {
     const qs = new URLSearchParams()
@@ -632,10 +641,20 @@ export const api = {
 
   wrap: {
     list: () => request<Wrap[]>('/wrap'),
-    create: (periodType: WrapPeriodType) =>
-      request<Wrap>('/wrap', { method: 'POST', body: JSON.stringify({ period_type: periodType }) }),
+    create: (periodType: WrapPeriodType, navidromeUsername?: string | null) =>
+      request<Wrap>('/wrap', {
+        method: 'POST',
+        body: JSON.stringify({ period_type: periodType, navidrome_username: navidromeUsername || null }),
+      }),
     delete: (id: number) => request<{ ok: boolean }>(`/wrap/${id}`, { method: 'DELETE' }),
   },
+
+  getNavidromeUsers: () => request<NavidromeUserMapping[]>('/settings/navidrome-users'),
+  updateNavidromeUserMapping: (navidromeUsername: string, listenbrainzUsername: string | null) =>
+    request<NavidromeUserMapping>(`/settings/navidrome-users/${encodeURIComponent(navidromeUsername)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ listenbrainz_username: listenbrainzUsername || null }),
+    }),
 
   lyrics: {
     stats: () => request<LyricsStats>('/lyrics/stats'),

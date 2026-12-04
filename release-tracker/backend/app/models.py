@@ -376,3 +376,25 @@ class Wrap(Base):
     navidrome_playlist_id: Mapped[str | None] = mapped_column(String, nullable=True)
     stats_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.utcnow)
+    # Pour quel utilisateur Navidrome (voir NavidromeUserMapping) - nullable :
+    # un wrap sans choix explicite reste rattache au reglage ListenBrainz
+    # global (comportement d'avant cette fonctionnalite). Fait partie de la
+    # cle d'unicite "periode deja generee" (voir routers/wrap.py:create_wrap)
+    # pour que deux utilisateurs aient chacun leur propre wrap sans s'ecraser.
+    navidrome_username: Mapped[str | None] = mapped_column(String, nullable=True)
+
+
+class NavidromeUserMapping(Base):
+    """Associe un compte Navidrome (plusieurs possibles - foyer multi-
+    utilisateurs) a son propre compte ListenBrainz, pour generer un Wrap ou
+    rafraichir les recommandations d'artistes "pour" une personne precise,
+    plutot que le seul reglage ListenBrainz global (Settings, toujours
+    partage par toute l'installation). Synchronisee depuis la vraie liste
+    des utilisateurs Navidrome (API native /api/user - voir
+    services/navidrome.py:get_users) a chaque consultation des Reglages."""
+
+    __tablename__ = "navidrome_user_mappings"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    navidrome_username: Mapped[str] = mapped_column(String, unique=True)
+    listenbrainz_username: Mapped[str | None] = mapped_column(String, nullable=True)

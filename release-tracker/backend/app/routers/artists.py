@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session, selectinload
 from ..db import SessionLocal, get_db
 from ..enrichment import get_or_create_artist, resolve_artist_by_name, resolve_mbid_by_name
 from ..matching import best_match, normalize_text
-from ..models import ALL_RELEASE_TYPES, Artist, Release, ReleaseType
+from ..models import ALL_RELEASE_TYPES, Artist, NavidromeUserMapping, Release, ReleaseType
 from ..schemas import (
     ArtistOut,
     ArtistPageOut,
@@ -264,16 +264,37 @@ def recommended_artists_listenbrainz(
     return ArtistPageOut(results=artists, total=total, offset=offset, limit=limit)
 
 
+class RefreshForUserIn(BaseModel):
+    # Rafraichit "pour" un utilisateur Navidrome precis (voir
+    # NavidromeUserMapping) plutot que le reglage ListenBrainz global -
+    # absent/None : comportement inchange (reglage global).
+    navidrome_username: str | None = None
+
+
+def _resolve_listenbrainz_username(db: Session, navidrome_username: str | None) -> str | None:
+    if not navidrome_username:
+        return None
+    mapping = db.query(NavidromeUserMapping).filter(NavidromeUserMapping.navidrome_username == navidrome_username).first()
+    if mapping is None or not mapping.listenbrainz_username:
+        raise HTTPException(
+            422, f"Aucun compte ListenBrainz associé à {navidrome_username} - à faire dans Réglages"
+        )
+    return mapping.listenbrainz_username
+
+
 @router.post("/recommended-listenbrainz/refresh", response_model=TestConnectionResult)
-def refresh_recommended_artists_listenbrainz(background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
+def refresh_recommended_artists_listenbrainz(
+    background_tasks: BackgroundTasks, payload: RefreshForUserIn = RefreshForUserIn(), db: Session = Depends(get_db)
+):
     """Rafraichissement manuel (bouton "Rafraichir" de l'onglet Recommandations
     ListenBrainz), meme logique que le job nocturne - deportee en tache de
     fond car elle peut prendre quelques secondes (stats + similarite,
     aucune throttle cote ListenBrainz contrairement a MusicBrainz)."""
+    listenbrainz_username = _resolve_listenbrainz_username(db, payload.navidrome_username)
     settings = scheduler.get_settings(db)
-    if not settings.listenbrainz_username:
+    if not listenbrainz_username and not settings.listenbrainz_username:
         raise HTTPException(422, "Renseigne ton nom d'utilisateur ListenBrainz dans Réglages")
-    background_tasks.add_task(scheduler.run_refresh_listenbrainz_recommendations)
+    background_tasks.add_task(scheduler.run_refresh_listenbrainz_recommendations, listenbrainz_username)
     return TestConnectionResult(ok=True, message="Rafraîchissement des recommandations lancé")
 
 

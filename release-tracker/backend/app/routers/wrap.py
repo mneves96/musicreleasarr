@@ -16,7 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from ..db import DATA_DIR, SessionLocal, get_db
-from ..models import Wrap, WrapStatus
+from ..models import NavidromeUserMapping, Wrap, WrapStatus
 from ..schemas import WrapCreateIn, WrapOut
 from ..scheduler import get_settings
 from ..services import deezer, navidrome, wrap_audio, wrap_cover, wrap_stats
@@ -140,10 +140,15 @@ def _enrich_media(settings, stats: dict) -> dict[tuple[str, str], dict | None]:
     return song_cache
 
 
-def _build_playlist(settings, stats: dict, label: str, song_cache: dict[tuple[str, str], dict | None]) -> str | None:
+def _build_playlist(
+    settings, stats: dict, label: str, song_cache: dict[tuple[str, str], dict | None], navidrome_username: str | None
+) -> str | None:
     """Best-effort : si Navidrome n'est pas configure ou si rien ne matche, le
     wrap reste valide (l'experience interactive compte a elle seule),
-    simplement sans playlist associee."""
+    simplement sans playlist associee. navidrome_username (utilisateur POUR
+    QUI le wrap a ete genere, voir NavidromeUserMapping - distinct du compte
+    admin stocke dans les Reglages qui cree techniquement la playlist, voir
+    plus bas) aligne le nom et la pochette sur cette personne quand choisi."""
     if not _navidrome_ready(settings):
         return None
 
@@ -156,22 +161,36 @@ def _build_playlist(settings, stats: dict, label: str, song_cache: dict[tuple[st
     if not song_ids:
         return None
 
+    playlist_name = f"Wrap {navidrome_username} {label}" if navidrome_username else f"Wrap {label}"
     try:
         playlist_id = navidrome.create_playlist(
             settings.navidrome_url, settings.navidrome_username, settings.navidrome_password,
-            f"Wrap {label}", song_ids,
+            playlist_name, song_ids,
         )
     except Exception:
         logger.exception("Échec de création de la playlist Navidrome pour le wrap %s", label)
         return None
 
     if playlist_id:
-        # Best-effort : Navidrome genere deja une mosaique par defaut, une
-        # pochette custom est juste un plus - jamais bloquant pour le wrap.
+        # Best-effort pour les deux etapes suivantes - ni l'une ni l'autre
+        # n'empeche le wrap d'etre valide si elles echouent.
+
+        # Aucune des deux API Navidrome ne permet de creer une playlist "en
+        # tant que" un autre utilisateur (verifie dans son code source) - la
+        # playlist appartient toujours au compte admin stocke dans les
+        # Reglages. La rendre publique est le seul moyen que les autres
+        # utilisateurs Navidrome (dont celui choisi ici) la voient.
+        try:
+            navidrome.set_playlist_public(
+                settings.navidrome_url, settings.navidrome_username, settings.navidrome_password, playlist_id
+            )
+        except Exception:
+            logger.exception("Échec du passage en public de la playlist du wrap %s", label)
+
         try:
             navidrome.upload_playlist_image(
                 settings.navidrome_url, settings.navidrome_username, settings.navidrome_password,
-                playlist_id, wrap_cover.generate_cover_image(label),
+                playlist_id, wrap_cover.generate_cover_image(label, navidrome_username),
             )
         except Exception:
             logger.exception("Échec d'envoi de la pochette pour la playlist du wrap %s", label)
@@ -213,7 +232,17 @@ def _generate_wrap_in_background(wrap_id: int) -> None:
             return
         try:
             settings = get_settings(db)
-            stats = wrap_stats.collect_period_stats(settings, wrap.period_start, wrap.period_end)
+
+            listenbrainz_override = None
+            if wrap.navidrome_username:
+                mapping = (
+                    db.query(NavidromeUserMapping)
+                    .filter(NavidromeUserMapping.navidrome_username == wrap.navidrome_username)
+                    .first()
+                )
+                listenbrainz_override = mapping.listenbrainz_username if mapping else None
+
+            stats = wrap_stats.collect_period_stats(settings, wrap.period_start, wrap.period_end, listenbrainz_override)
             if stats is None:
                 wrap.status = WrapStatus.error
                 wrap.error_message = "Aucune écoute trouvée pour cette période."
@@ -222,7 +251,7 @@ def _generate_wrap_in_background(wrap_id: int) -> None:
 
             song_cache = _enrich_media(settings, stats)
             label = _period_label(wrap)
-            wrap.navidrome_playlist_id = _build_playlist(settings, stats, label, song_cache)
+            wrap.navidrome_playlist_id = _build_playlist(settings, stats, label, song_cache, wrap.navidrome_username)
             wrap.stats_json = stats
             wrap.status = WrapStatus.done
             db.commit()
@@ -236,15 +265,36 @@ def _generate_wrap_in_background(wrap_id: int) -> None:
 @router.post("", response_model=WrapOut)
 def create_wrap(payload: WrapCreateIn, background_tasks: BackgroundTasks, db: Session = Depends(get_db)):
     settings = get_settings(db)
-    if not settings.listenbrainz_username and not (settings.lastfm_username and settings.lastfm_api_key):
+
+    if payload.navidrome_username:
+        mapping = (
+            db.query(NavidromeUserMapping)
+            .filter(NavidromeUserMapping.navidrome_username == payload.navidrome_username)
+            .first()
+        )
+        if mapping is None or not mapping.listenbrainz_username:
+            raise HTTPException(
+                422, f"Aucun compte ListenBrainz associé à {payload.navidrome_username} - à faire dans Réglages"
+            )
+    elif not settings.listenbrainz_username and not (settings.lastfm_username and settings.lastfm_api_key):
         raise HTTPException(422, "Aucun service de scrobbling (ListenBrainz ou Last.fm) n'est configuré")
 
     start, end = wrap_stats.resolve_period(payload.period_type)
 
     # Une periode deja generee (typiquement "annee passee" = l'annee en
     # cours, regeneree plus tard avec plus de donnees accumulees) met a jour
-    # la ligne existante plutot que d'empiler un doublon dans la liste.
-    existing = db.scalar(select(Wrap).where(Wrap.period_type == payload.period_type, Wrap.period_start == start))
+    # la ligne existante plutot que d'empiler un doublon dans la liste - deux
+    # utilisateurs Navidrome differents ont chacun leur propre wrap pour la
+    # meme periode (navidrome_username fait partie de la cle).
+    existing = db.scalar(
+        select(Wrap).where(
+            Wrap.period_type == payload.period_type,
+            Wrap.period_start == start,
+            Wrap.navidrome_username == payload.navidrome_username
+            if payload.navidrome_username
+            else Wrap.navidrome_username.is_(None),
+        )
+    )
     if existing is not None and existing.status == WrapStatus.generating:
         return existing
     if existing is not None:
@@ -256,7 +306,10 @@ def create_wrap(payload: WrapCreateIn, background_tasks: BackgroundTasks, db: Se
         existing.stats_json = None
         wrap = existing
     else:
-        wrap = Wrap(period_type=payload.period_type, period_start=start, period_end=end, status=WrapStatus.generating)
+        wrap = Wrap(
+            period_type=payload.period_type, period_start=start, period_end=end, status=WrapStatus.generating,
+            navidrome_username=payload.navidrome_username,
+        )
         db.add(wrap)
     db.commit()
     db.refresh(wrap)

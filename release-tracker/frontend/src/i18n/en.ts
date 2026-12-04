@@ -121,6 +121,13 @@ export const en = {
   'settings.navidrome.title': 'Navidrome (ownership check)',
   'settings.navidrome.urlLabel': 'Navidrome URL',
 
+  'settings.navidromeUsers.title': 'Navidrome users',
+  'settings.navidromeUsers.description':
+    "Map each Navidrome account to its own ListenBrainz username - used to generate a Wrap or refresh recommendations for a specific person (see the Wrap and Artists pages).",
+  'settings.navidromeUsers.refresh': 'Refresh users',
+  'settings.navidromeUsers.empty': 'No Navidrome users found - check the connection above.',
+  'settings.navidromeUsers.listenbrainzPlaceholder': 'ListenBrainz username',
+
   'settings.email.title': 'Email notifications',
   'settings.email.enable': 'Enable email notifications',
   'settings.email.smtpHost': 'SMTP server',
@@ -385,6 +392,7 @@ export const en = {
 
   'recommendations.refreshing': 'Refreshing...',
   'recommendations.refresh': 'Refresh',
+  'recommendations.noUser': 'None / default',
   'recommendations.emptyFilterMessage': 'No recommendation matches the filter.',
   'recommendations.emptyMessage':
     'No recommendation available right now - try again after a refresh, or wait for the next automatic refresh scheduled in Settings.',
@@ -525,6 +533,8 @@ export const en = {
   'wrap.periodLabel': 'Period',
   'wrap.periodYear': 'Past year',
   'wrap.periodMonth': 'Past month',
+  'wrap.navidromeUserLabel': 'Navidrome user',
+  'wrap.noUser': 'None / default',
   'wrap.generate': 'Generate',
   'wrap.generating': 'Generating…',
   'wrap.noWraps': 'No wrap generated yet.',

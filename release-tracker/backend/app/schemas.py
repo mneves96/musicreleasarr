@@ -480,6 +480,7 @@ class LyricsTrackPage(BaseModel):
 
 class WrapCreateIn(BaseModel):
     period_type: WrapPeriodType
+    navidrome_username: str | None = None
 
 
 class WrapOut(BaseModel):
@@ -492,5 +493,17 @@ class WrapOut(BaseModel):
     status: WrapStatus
     error_message: str | None
     navidrome_playlist_id: str | None
+    navidrome_username: str | None
     stats_json: dict | None
     created_at: datetime
+
+
+class NavidromeUserMappingOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    navidrome_username: str
+    listenbrainz_username: str | None
+
+
+class NavidromeUserMappingUpdateIn(BaseModel):
+    listenbrainz_username: str | None = None

@@ -148,6 +148,20 @@ def delete_playlist(base_url: str, username: str, password: str, playlist_id: st
     )
 
 
+def set_playlist_public(base_url: str, username: str, password: str, playlist_id: str) -> None:
+    """Rend une playlist visible par TOUS les utilisateurs Navidrome, pas
+    juste celui qui l'a creee (toujours le compte admin stocke dans les
+    Reglages ici - aucune des deux API Navidrome ne permet de creer une
+    playlist "en tant que" un autre utilisateur, verifie dans son code
+    source). createPlaylist.view n'a pas de parametre "public" a la
+    creation - 2e appel necessaire."""
+    httpx.get(
+        f"{base_url.rstrip('/')}/rest/updatePlaylist.view",
+        params={**_auth_params(username, password), "playlistId": playlist_id, "public": "true"},
+        timeout=15,
+    )
+
+
 def get_song(base_url: str, username: str, password: str, song_id: str) -> dict | None:
     """Lecture directe d'une piste par son id (pas de recherche floue,
     contrairement a find_matching_song) - utilise pour relire sa duree avant
@@ -186,6 +200,22 @@ def _native_login(base_url: str, username: str, password: str) -> str | None:
     resp = httpx.post(f"{base_url.rstrip('/')}/auth/login", json={"username": username, "password": password}, timeout=10)
     _raise_with_body(resp)
     return resp.json().get("token")
+
+
+def get_users(base_url: str, username: str, password: str) -> list[dict]:
+    """Liste TOUS les utilisateurs du serveur Navidrome - le Subsonic
+    getUsers.view ne renvoie en realite QUE le compte authentifie (verifie
+    dans le code source, confirme par les tests de Navidrome lui-meme :
+    toujours exactement 1 resultat, malgre le nom de l'endpoint). La vraie
+    liste n'existe que sur l'API native (admin requis), meme mecanisme JWT/
+    en-tete que upload_playlist_image ci-dessous. Sans parametre de
+    pagination, Navidrome renvoie tout (pas de page par defaut)."""
+    token = _native_login(base_url, username, password)
+    if not token:
+        return []
+    resp = httpx.get(f"{base_url.rstrip('/')}/api/user", headers={"X-ND-Authorization": f"Bearer {token}"}, timeout=15)
+    _raise_with_body(resp)
+    return resp.json() or []
 
 
 def upload_playlist_image(base_url: str, username: str, password: str, playlist_id: str, image_bytes: bytes) -> None:

@@ -348,7 +348,7 @@ def refresh_lastfm_recommendations(db: Session) -> None:
     db.commit()
 
 
-def refresh_listenbrainz_recommendations(db: Session) -> None:
+def refresh_listenbrainz_recommendations(db: Session, listenbrainz_username_override: str | None = None) -> None:
     """Pendant ListenBrainz de refresh_lastfm_recommendations ci-dessus (voir
     POST /api/artists/recommended-listenbrainz/refresh pour le declenchement
     manuel) : meme mecanique de bout en bout (supprime les recommandations
@@ -359,14 +359,21 @@ def refresh_listenbrainz_recommendations(db: Session) -> None:
     artistes suivis dans l'app. Les "sources" d'une recommandation ne sont
     donc pas forcement des artistes suivis ici (RecommendedSource.id peut
     rester absent). Ne necessite aucune cle API - juste le nom d'utilisateur
-    ListenBrainz (voir Reglages)."""
+    ListenBrainz (voir Reglages).
+
+    listenbrainz_username_override : rafraichissement "pour" un utilisateur
+    Navidrome precis (voir NavidromeUserMapping) - remplace juste la graine,
+    la liste resultante reste unique/globale (pas de recommandations
+    stockees en parallele par utilisateur - choisir quelqu'un puis
+    rafraichir remplace la liste affichee)."""
     settings = get_settings(db)
-    if not settings.listenbrainz_username:
+    listenbrainz_username = listenbrainz_username_override or settings.listenbrainz_username
+    if not listenbrainz_username:
         logger.info("ListenBrainz non configure, rafraichissement des recommandations ignore")
         return
 
     try:
-        raw = listenbrainz.get_recommendations_from_scrobbles(settings.listenbrainz_username)
+        raw = listenbrainz.get_recommendations_from_scrobbles(listenbrainz_username)
     except Exception:
         logger.exception("Echec de la recuperation des recommandations ListenBrainz")
         return
@@ -588,9 +595,9 @@ def run_refresh_lastfm_recommendations() -> None:
         refresh_lastfm_recommendations(db)
 
 
-def run_refresh_listenbrainz_recommendations() -> None:
+def run_refresh_listenbrainz_recommendations(listenbrainz_username_override: str | None = None) -> None:
     with SessionLocal() as db:
-        refresh_listenbrainz_recommendations(db)
+        refresh_listenbrainz_recommendations(db, listenbrainz_username_override)
 
 
 def run_refresh_similar_users_recommendations() -> None:

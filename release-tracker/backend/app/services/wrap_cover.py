@@ -57,11 +57,20 @@ def _fitted_font(draw: ImageDraw.ImageDraw, label: str) -> ImageFont.FreeTypeFon
     return _font(MIN_FONT_SIZE, bold=True)
 
 
-def generate_cover_image(label: str) -> bytes:
+def generate_cover_image(label: str, navidrome_username: str | None = None) -> bytes:
     color = random.choice(list(ACCENT_COLORS.values()))
     img = Image.new("RGB", (SIZE, SIZE), color)
     draw = ImageDraw.Draw(img)
-    draw.text((SIZE / 2, SIZE / 2), label, font=_fitted_font(draw, label), fill=(255, 255, 255), anchor="mm")
+
+    # Decale le libelle principal vers le haut quand un utilisateur est
+    # affiche en dessous (wrap "pour" une personne precise - voir
+    # routers/wrap.py:_build_playlist), sinon centre comme avant.
+    main_y = SIZE / 2 - 50 if navidrome_username else SIZE / 2
+    draw.text((SIZE / 2, main_y), label, font=_fitted_font(draw, label), fill=(255, 255, 255), anchor="mm")
+    if navidrome_username:
+        draw.text(
+            (SIZE / 2, main_y + 100), navidrome_username, font=_font(44, bold=True), fill=(255, 255, 255, 220), anchor="mm"
+        )
 
     buf = BytesIO()
     img.save(buf, format="JPEG", quality=92)
